@@ -1,0 +1,190 @@
+package com.sinorus.tradelite.navigation
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.sinorus.tradelite.R
+import com.sinorus.tradelite.core.designsystem.BrandBlue
+import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
+import com.sinorus.tradelite.core.designsystem.CardBorder
+import com.sinorus.tradelite.core.designsystem.CardWhite
+import com.sinorus.tradelite.core.designsystem.PageBg
+import com.sinorus.tradelite.core.designsystem.StatusRed
+import com.sinorus.tradelite.core.designsystem.TextMuted
+import com.sinorus.tradelite.ui.auth.LoginScreen
+import com.sinorus.tradelite.ui.chat.ChatScreen
+import com.sinorus.tradelite.ui.docs.DocumentsScreen
+import com.sinorus.tradelite.ui.finance.PaymentsScreen
+import com.sinorus.tradelite.ui.home.HomeScreen
+import com.sinorus.tradelite.ui.logistics.TrackingScreen
+import com.sinorus.tradelite.ui.order.OrderCreateScreen
+import com.sinorus.tradelite.ui.order.OrderDetailScreen
+import com.sinorus.tradelite.ui.rfq.CreateRequestScreen
+import com.sinorus.tradelite.ui.rfq.OfferCompareScreen
+import com.sinorus.tradelite.ui.scanner.ScannerScreen
+import com.sinorus.tradelite.ui.settings.SettingsAdminScreen
+import com.sinorus.tradelite.ui.sync.OfflineSyncScreen
+
+object Routes {
+    const val LOGIN = "login"
+    const val HOME = "home"
+    const val CREATE_RFQ = "create_rfq"
+    const val COMPARE_OFFERS = "compare_offers"
+    const val ORDER_CREATE = "order_create"
+    const val ORDER_DETAIL = "order_detail"
+    const val SCANNER = "scanner"
+    const val DOCUMENTS = "documents"
+    const val TRACKING = "tracking"
+    const val PAYMENTS = "payments"
+    const val CHAT = "chat"
+    const val SYNC = "sync"
+    const val SETTINGS = "settings"
+}
+
+@Composable
+fun AppNavGraph() {
+    val navController = rememberNavController()
+    val backStack by navController.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route ?: Routes.LOGIN
+    val showBottomBar = currentRoute != Routes.LOGIN && currentRoute != Routes.SCANNER
+
+    val navItemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = BrandBlue,
+        selectedTextColor = BrandBlue,
+        indicatorColor = BrandBlueSoft,
+        unselectedIconColor = TextMuted,
+        unselectedTextColor = TextMuted
+    )
+
+    Scaffold(
+        containerColor = PageBg,
+        bottomBar = {
+            if (showBottomBar) {
+                Surface(color = CardWhite, shadowElevation = 8.dp) {
+                    Column {
+                        HorizontalDivider(color = CardBorder, thickness = 1.dp)
+                        NavigationBar(containerColor = CardWhite, tonalElevation = 0.dp) {
+                            NavigationBarItem(
+                                selected = currentRoute == Routes.HOME,
+                                onClick = { navController.navigate(Routes.HOME) { launchSingleTop = true } },
+                                icon = { Icon(Icons.Outlined.CheckBox, contentDescription = null) },
+                                label = { Text(stringResource(R.string.nav_tasks)) },
+                                colors = navItemColors
+                            )
+                            NavigationBarItem(
+                                selected = currentRoute in setOf(
+                                    Routes.ORDER_DETAIL, Routes.COMPARE_OFFERS,
+                                    Routes.ORDER_CREATE, Routes.CREATE_RFQ, Routes.TRACKING
+                                ),
+                                onClick = { navController.navigate(Routes.ORDER_DETAIL) { launchSingleTop = true } },
+                                icon = { Icon(Icons.Outlined.Inventory2, contentDescription = null) },
+                                label = { Text(stringResource(R.string.nav_orders)) },
+                                colors = navItemColors
+                            )
+                            NavigationBarItem(
+                                selected = currentRoute == Routes.CHAT,
+                                onClick = { navController.navigate(Routes.CHAT) { launchSingleTop = true } },
+                                icon = {
+                                    BadgedBox(badge = { Badge(containerColor = StatusRed, contentColor = Color.White) { Text("3") } }) {
+                                        Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null)
+                                    }
+                                },
+                                label = { Text(stringResource(R.string.nav_chat)) },
+                                colors = navItemColors
+                            )
+                            NavigationBarItem(
+                                selected = currentRoute in setOf(Routes.SETTINGS, Routes.SYNC),
+                                onClick = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                                icon = { Icon(Icons.Outlined.GridView, contentDescription = null) },
+                                label = { Text(stringResource(R.string.nav_more)) },
+                                colors = navItemColors
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Routes.LOGIN,
+            modifier = Modifier.padding(innerPadding)
+        ) {
+            composable(Routes.LOGIN) {
+                LoginScreen(
+                    onLoginSuccess = {
+                        navController.navigate(Routes.HOME) {
+                            popUpTo(Routes.LOGIN) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
+            composable(Routes.HOME) { HomeScreen(onNavigate = { navController.navigate(it) }) }
+            composable(Routes.CREATE_RFQ) {
+                CreateRequestScreen(
+                    onBack = { navController.popBackStack() },
+                    onNext = { navController.navigate(Routes.COMPARE_OFFERS) }
+                )
+            }
+            composable(Routes.COMPARE_OFFERS) {
+                OfferCompareScreen(
+                    onBack = { navController.popBackStack() },
+                    onConfirmOffer = { navController.navigate(Routes.ORDER_CREATE) }
+                )
+            }
+            composable(Routes.ORDER_CREATE) {
+                OrderCreateScreen(
+                    onBack = { navController.popBackStack() },
+                    onSubmitted = { navController.navigate(Routes.ORDER_DETAIL) }
+                )
+            }
+            composable(Routes.ORDER_DETAIL) { OrderDetailScreen(onNavigate = { navController.navigate(it) }) }
+            composable(Routes.SCANNER) {
+                ScannerScreen(
+                    onBack = { navController.popBackStack() },
+                    onBound = { navController.popBackStack() }
+                )
+            }
+            composable(Routes.DOCUMENTS) { DocumentsScreen() }
+            composable(Routes.TRACKING) { TrackingScreen(onBack = { navController.popBackStack() }) }
+            composable(Routes.PAYMENTS) { PaymentsScreen() }
+            composable(Routes.CHAT) { ChatScreen() }
+            composable(Routes.SYNC) { OfflineSyncScreen(onBack = { navController.popBackStack() }) }
+            composable(Routes.SETTINGS) {
+                SettingsAdminScreen(
+                    onOpenSync = { navController.navigate(Routes.SYNC) },
+                    onLogout = {
+                        navController.navigate(Routes.LOGIN) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                )
+            }
+        }
+    }
+}

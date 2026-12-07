@@ -1,0 +1,2 @@
+-keep class com.sinorus.tradelite.core.database.** { *; }
+-keep class com.sinorus.tradelite.core.network.** { *; }

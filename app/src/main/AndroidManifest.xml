@@ -15,7 +15,8 @@
         android:allowBackup="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.SinoRusTradeLite">
+        android:theme="@style/Theme.SinoRusTradeLite"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"

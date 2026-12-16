@@ -42,17 +42,21 @@ import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.PrimaryBottomButton
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
+import com.sinorus.tradelite.ui.TradeAppViewModel
 
-/** Figure 16: Create RFQ Screen with pure ZH/RU/EN i18n and adaptive multi-language layout (UC-03). */
 @Composable
-fun CreateRequestScreen(onBack: () -> Unit = {}, onNext: () -> Unit) {
+fun CreateRequestScreen(
+    viewModel: TradeAppViewModel,
+    onBack: () -> Unit = {},
+    onNext: () -> Unit
+) {
     val defaultName = stringResource(R.string.rfq_item_default)
-    val defaultCat = stringResource(R.string.order_cat_default)
     val defaultInco = stringResource(R.string.rfq_incoterms_default)
     var itemName by remember(defaultName) { mutableStateOf(defaultName) }
-    var category by remember(defaultCat) { mutableStateOf(defaultCat) }
-    var incoterms by remember(defaultInco) { mutableStateOf(defaultInco) }
-    var shipDate by remember { mutableStateOf("2026-11-15") }
+    var category by remember { mutableStateOf("TEXTILE_RAW") }
+    var incoterms by remember(defaultInco) { mutableStateOf(defaultInco.take(8)) }
+    var targetPrice by remember { mutableStateOf("75000.00") }
+    var shipDate by remember { mutableStateOf("2026-12-30") }
     var range by remember { mutableStateOf(500f..2500f) }
 
     Column(
@@ -68,7 +72,7 @@ fun CreateRequestScreen(onBack: () -> Unit = {}, onNext: () -> Unit) {
                 Text(stringResource(R.string.rfq_title), color = TextMain, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(R.string.rfq_step_sub), color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 2)
             }
-            PillBadge("RFQ", BrandBlueSoft, BrandBlue)
+            PillBadge("UC-03", BrandBlueSoft, BrandBlue)
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -78,13 +82,14 @@ fun CreateRequestScreen(onBack: () -> Unit = {}, onNext: () -> Unit) {
         }
 
         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = itemName, onValueChange = { itemName = it }, label = { Text(stringResource(R.string.rfq_item_label)) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text(stringResource(R.string.order_cat_label)) }, modifier = Modifier.fillMaxWidth())
                 Text(stringResource(R.string.rfq_qty_range, range.start.toInt(), range.endInclusive.toInt()), color = BrandBlue, fontWeight = FontWeight.Bold)
                 RangeSlider(value = range, onValueChange = { range = it }, valueRange = 100f..5000f)
-                OutlinedTextField(value = incoterms, onValueChange = { incoterms = it }, label = { Text(stringResource(R.string.rfq_incoterms_label)) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = shipDate, onValueChange = { shipDate = it }, label = { Text(stringResource(R.string.order_ship_date_label)) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = targetPrice, onValueChange = { targetPrice = it }, label = { Text(stringResource(R.string.rfq_target_price_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = incoterms, onValueChange = { incoterms = it.take(8) }, label = { Text(stringResource(R.string.rfq_incoterms_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = shipDate, onValueChange = { shipDate = it }, label = { Text(stringResource(R.string.order_ship_date_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                 Surface(shape = RoundedCornerShape(10.dp), color = BrandBlueSoft, modifier = Modifier.fillMaxWidth()) {
                     Text(
@@ -95,10 +100,24 @@ fun CreateRequestScreen(onBack: () -> Unit = {}, onNext: () -> Unit) {
                         modifier = Modifier.padding(10.dp)
                     )
                 }
-                Text(stringResource(R.string.rfq_draft_hint), color = TextMuted, style = MaterialTheme.typography.bodySmall)
             }
         }
-        PrimaryBottomButton(text = stringResource(R.string.rfq_next_btn), onClick = onNext)
+        PrimaryBottomButton(
+            text = stringResource(R.string.rfq_next_btn),
+            onClick = {
+                viewModel.createRequest(
+                    title = itemName,
+                    categoryCode = category.ifBlank { "TEXTILE_RAW" },
+                    qty = "${range.endInclusive.toInt()}.000",
+                    unit = "kg",
+                    targetPrice = targetPrice.ifBlank { null },
+                    currency = "CNY",
+                    incoterms = incoterms.ifBlank { "CIF" },
+                    deadline = shipDate.ifBlank { null },
+                    onDone = onNext
+                )
+            }
+        )
         Spacer(Modifier.height(12.dp))
     }
 }

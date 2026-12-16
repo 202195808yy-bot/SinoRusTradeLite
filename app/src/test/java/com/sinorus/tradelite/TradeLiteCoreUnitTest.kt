@@ -50,10 +50,23 @@ class TradeLiteCoreUnitTest {
         assertEquals("pending", op1.status)
 
         val batch = SyncBatchRequestDto(
-            deviceId = "android-xiaomi-01",
             operations = listOf(
-                SyncOpDto(op1.operationUid, op1.entity, op1.orderNumber, op1.operation, op1.summary, op1.clientTsIso),
-                SyncOpDto(op2.operationUid, op2.entity, op2.orderNumber, op2.operation, op2.summary, op2.clientTsIso)
+                SyncOpDto(
+                    operationUid = op1.operationUid,
+                    entity = op1.entity,
+                    operation = op1.operation.lowercase(),
+                    baseVersion = 1,
+                    payload = mapOf("order_number" to op1.orderNumber, "summary" to op1.summary),
+                    clientTs = op1.clientTsIso
+                ),
+                SyncOpDto(
+                    operationUid = op2.operationUid,
+                    entity = op2.entity,
+                    operation = op2.operation.lowercase(),
+                    baseVersion = 1,
+                    payload = mapOf("order_number" to op2.orderNumber, "summary" to op2.summary),
+                    clientTs = op2.clientTsIso
+                )
             )
         )
         assertEquals(2, batch.operations.size)

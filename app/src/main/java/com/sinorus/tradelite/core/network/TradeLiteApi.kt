@@ -1,81 +1,335 @@
 package com.sinorus.tradelite.core.network
 
-import okhttp3.MultipartBody
+import com.google.gson.annotations.SerializedName
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
-import retrofit2.http.Header
-import retrofit2.http.Multipart
 import retrofit2.http.POST
-import retrofit2.http.Part
 import retrofit2.http.Path
+import retrofit2.http.Query
 
-data class LoginRequestDto(val email: String, val password: String)
-data class AuthTokenDto(val access: String, val refresh: String, val role: String)
-
-data class RfqCreateDto(
-    val clientUid: String,
-    val title: String,
-    val categoryCode: String,
-    val qtyMin: Int,
-    val qtyMax: Int,
-    val incoterms: String,
-    val deadline: String
+data class PaginatedResponse<T>(
+    val count: Int = 0,
+    val next: String? = null,
+    val previous: String? = null,
+    val results: List<T> = emptyList()
 )
 
-data class OrderSignDto(
-    val signatureSha256: String,
-    val signedAtIso: String,
-    val signerId: Long
+data class HealthDto(
+    val status: String = "",
+    val service: String = "",
+    val version: String = ""
+)
+
+data class LoginRequestDto(
+    val username: String,
+    val password: String
+)
+
+data class UserProfileDto(
+    val id: Long,
+    val username: String? = null,
+    val login: String? = null,
+    @SerializedName("full_name") val fullName: String = "",
+    val email: String? = null,
+    @SerializedName("role_code") val roleCode: String = "buyer",
+    val company: Long? = null,
+    @SerializedName("company_name_ru") val companyNameRu: String? = null,
+    @SerializedName("company_name_cn") val companyNameCn: String? = null,
+    val locale: String? = null
+)
+
+data class LoginResponseDto(
+    val access: String,
+    val refresh: String,
+    val profile: UserProfileDto
+)
+
+data class DashboardSummaryDto(
+    @SerializedName("attention_required") val attentionRequired: Int = 0,
+    @SerializedName("active_orders") val activeOrders: Int = 0,
+    @SerializedName("open_requests") val openRequests: Int = 0,
+    @SerializedName("pending_stages") val pendingStages: Int = 0
+)
+
+data class RequestDto(
+    val id: Long = 0,
+    @SerializedName("client_uid") val clientUid: String? = null,
+    val number: String = "",
+    val buyer: Long = 1,
+    val company: Long = 1,
+    val title: String = "",
+    @SerializedName("category_code") val categoryCode: String = "TEXTILE_RAW",
+    val qty: String = "1.000",
+    val unit: String = "т",
+    @SerializedName("target_price") val targetPrice: String? = null,
+    val currency: String = "CNY",
+    val incoterms: String? = "CIF",
+    val deadline: String? = null,
+    val status: String = "open",
+    val version: Int = 1
+)
+
+data class RequestCreateBody(
+    @SerializedName("client_uid") val clientUid: String,
+    val number: String,
+    val buyer: Long,
+    val company: Long,
+    val title: String,
+    @SerializedName("category_code") val categoryCode: String,
+    val qty: String,
+    val unit: String,
+    @SerializedName("target_price") val targetPrice: String?,
+    val currency: String,
+    val incoterms: String,
+    val deadline: String?,
+    val status: String = "open"
+)
+
+data class OfferDto(
+    val id: Long,
+    val request: Long,
+    val supplier: Long,
+    @SerializedName("supplier_company") val supplierCompany: Long,
+    @SerializedName("supplier_company_ru") val supplierCompanyRu: String? = null,
+    @SerializedName("supplier_company_cn") val supplierCompanyCn: String? = null,
+    val price: String,
+    val currency: String,
+    val moq: String,
+    @SerializedName("lead_days") val leadDays: Int,
+    val incoterms: String,
+    @SerializedName("valid_until") val validUntil: String,
+    val status: String
+)
+
+data class OfferConfirmBody(
+    @SerializedName("signature_sha256") val signatureSha256: String
+)
+
+data class OrderStageDto(
+    val id: Long,
+    val order: Long,
+    @SerializedName("stage_code") val stageCode: String,
+    @SerializedName("planned_date") val plannedDate: String,
+    @SerializedName("actual_date") val actualDate: String? = null,
+    val status: String,
+    val version: Int = 1
+)
+
+data class OrderDto(
+    val id: Long,
+    val number: String,
+    val request: Long,
+    val offer: Long,
+    @SerializedName("supplier_company_ru") val supplierCompanyRu: String? = null,
+    @SerializedName("supplier_company_cn") val supplierCompanyCn: String? = null,
+    @SerializedName("buyer_company_ru") val buyerCompanyRu: String? = null,
+    @SerializedName("request_title") val requestTitle: String? = null,
+    @SerializedName("total_amount") val totalAmount: String,
+    val currency: String,
+    val status: String,
+    val version: Int = 1,
+    val stages: List<OrderStageDto> = emptyList()
+)
+
+data class TrackingEventDto(
+    val id: Long = 0,
+    val shipment: Long,
+    @SerializedName("event_at") val eventAt: String? = null,
+    val location: String,
+    @SerializedName("status_code") val statusCode: String,
+    val source: String = "mobile"
+)
+
+data class TrackingEventCreateBody(
+    val location: String,
+    @SerializedName("status_code") val statusCode: String,
+    val source: String = "mobile"
+)
+
+data class ShipmentDto(
+    val id: Long,
+    val order: Long,
+    @SerializedName("order_number") val orderNumber: String? = null,
+    val number: String,
+    @SerializedName("carrier_name_ru") val carrierNameRu: String? = null,
+    @SerializedName("vehicle_no") val vehicleNo: String? = null,
+    @SerializedName("tracking_no") val trackingNo: String? = null,
+    val status: String,
+    val events: List<TrackingEventDto> = emptyList()
+)
+
+data class DocumentDto(
+    val id: Long,
+    val order: Long,
+    @SerializedName("order_number") val orderNumber: String? = null,
+    @SerializedName("doc_type") val type: Long = 1,
+    @SerializedName("type_code") val typeCode: String? = null,
+    @SerializedName("type_name_ru") val typeNameRu: String? = null,
+    @SerializedName("type_name_cn") val typeNameCn: String? = null,
+    @SerializedName("file_url") val fileUrl: String = "",
+    @SerializedName("file_hash") val fileHash: String = "",
+    @SerializedName("size_kb") val sizeKb: Int = 0,
+    val status: String = "uploaded",
+    @SerializedName("expires_at") val expiresAt: String? = null
+)
+
+data class DocumentCreateBody(
+    val order: Long,
+    val type: Long,
+    @SerializedName("file_url") val fileUrl: String,
+    @SerializedName("file_hash") val fileHash: String,
+    @SerializedName("size_kb") val sizeKb: Int,
+    @SerializedName("uploaded_by") val uploadedBy: Long,
+    val status: String = "uploaded"
+)
+
+data class PaymentDto(
+    val id: Long,
+    val order: Long,
+    @SerializedName("order_number") val orderNumber: String? = null,
+    val number: String,
+    val amount: String,
+    val currency: String,
+    val method: String,
+    val status: String,
+    @SerializedName("bank_ref") val bankRef: String? = null,
+    @SerializedName("paid_at") val paidAt: String? = null
+)
+
+data class PaymentConfirmBody(
+    @SerializedName("bank_ref") val bankRef: String
+)
+
+data class MessageDto(
+    val id: Long,
+    val thread: Long,
+    val sender: Long,
+    @SerializedName("sender_name") val senderName: String? = null,
+    @SerializedName("sender_role") val senderRole: String? = null,
+    @SerializedName("body_original") val bodyOriginal: String,
+    @SerializedName("body_translated") val bodyTranslated: String? = null,
+    @SerializedName("src_lang") val srcLang: String = "ru-RU",
+    @SerializedName("dst_lang") val dstLang: String = "zh-CN",
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
+data class MessageCreateBody(
+    val thread: Long,
+    val sender: Long,
+    @SerializedName("body_original") val bodyOriginal: String,
+    @SerializedName("src_lang") val srcLang: String = "ru-RU",
+    @SerializedName("dst_lang") val dstLang: String = "zh-CN"
+)
+
+data class MessageThreadDto(
+    val id: Long,
+    val order: Long,
+    @SerializedName("order_number") val orderNumber: String? = null,
+    val subject: String,
+    val messages: List<MessageDto> = emptyList()
 )
 
 data class SyncOpDto(
-    val operationUid: String,
+    @SerializedName("operation_uid") val operationUid: String,
     val entity: String,
-    val orderNumber: String,
+    @SerializedName("entity_id") val entityId: Long? = null,
     val operation: String,
-    val summary: String,
-    val clientTsIso: String
+    @SerializedName("base_version") val baseVersion: Int = 1,
+    val payload: Map<String, Any?> = emptyMap(),
+    @SerializedName("client_ts") val clientTs: String
 )
 
-data class SyncBatchRequestDto(val deviceId: String, val operations: List<SyncOpDto>)
-data class SyncBatchResponseDto(val appliedUids: List<String>, val conflictUids: List<String>)
-data class DocumentUploadResponseDto(val id: Long, val sha256: String, val objectUrl: String)
+data class SyncBatchRequestDto(
+    val operations: List<SyncOpDto>
+)
+
+data class SyncOpResultDto(
+    @SerializedName("operation_uid") val operationUid: String,
+    val status: String,
+    @SerializedName("idempotent_replay") val idempotentReplay: Boolean = false,
+    val error: String? = null
+)
+
+data class SyncBatchResponseDto(
+    val results: List<SyncOpResultDto> = emptyList()
+)
 
 /**
- * Retrofit 3.0 REST API contract matching Chapter 6.2 (Django REST Framework backend).
+ * Retrofit 3.0 REST API contract aligned 1:1 with sinorus_tradelite_web (Web + Android unified backend)
+ * and the 153-page VlSU explanatory note (/api/v1/auth/login/, /api/v1/rfq/, /api/v1/offers/, /api/v1/orders/, /api/v1/documents/upload/, /api/v1/sync/batch/).
  */
 interface TradeLiteApi {
 
+    @GET("api/v1/health/")
+    suspend fun health(): Response<HealthDto>
+
     @POST("api/v1/auth/login/")
-    suspend fun login(@Body request: LoginRequestDto): Response<AuthTokenDto>
+    suspend fun login(@Body request: LoginRequestDto): Response<LoginResponseDto>
+
+    @GET("api/v1/dashboard/")
+    suspend fun getDashboard(): Response<DashboardSummaryDto>
 
     @GET("api/v1/rfq/")
-    suspend fun listRfqs(@Header("Authorization") bearer: String): Response<List<RfqCreateDto>>
+    suspend fun listRequests(): Response<PaginatedResponse<RequestDto>>
 
     @POST("api/v1/rfq/")
-    suspend fun createRfq(
-        @Header("Authorization") bearer: String,
-        @Body request: RfqCreateDto
-    ): Response<RfqCreateDto>
+    suspend fun createRequest(@Body body: RequestCreateBody): Response<RequestDto>
+
+    @GET("api/v1/rfq/{id}/compare_offers/")
+    suspend fun compareOffers(@Path("id") requestId: Long): Response<List<OfferDto>>
+
+    @POST("api/v1/offers/{id}/confirm/")
+    suspend fun confirmOffer(
+        @Path("id") offerId: Long,
+        @Body body: OfferConfirmBody = OfferConfirmBody("")
+    ): Response<OrderDto>
+
+    @GET("api/v1/orders/")
+    suspend fun listOrders(): Response<PaginatedResponse<OrderDto>>
 
     @POST("api/v1/orders/{id}/sign/")
     suspend fun signOrder(
-        @Header("Authorization") bearer: String,
         @Path("id") orderId: Long,
-        @Body payload: OrderSignDto
-    ): Response<Unit>
+        @Body body: OfferConfirmBody
+    ): Response<OrderDto>
+
+    @POST("api/v1/orders/{id}/stages/{stageCode}/complete/")
+    suspend fun completeStage(
+        @Path("id") orderId: Long,
+        @Path("stageCode") stageCode: String
+    ): Response<OrderStageDto>
+
+    @GET("api/v1/shipments/")
+    suspend fun listShipments(@Query("order") orderId: Long? = null): Response<PaginatedResponse<ShipmentDto>>
+
+    @POST("api/v1/shipments/{id}/add_event/")
+    suspend fun addTrackingEvent(
+        @Path("id") shipmentId: Long,
+        @Body body: TrackingEventCreateBody
+    ): Response<TrackingEventDto>
+
+    @GET("api/v1/documents/")
+    suspend fun listDocuments(@Query("order") orderId: Long? = null): Response<PaginatedResponse<DocumentDto>>
+
+    @POST("api/v1/documents/upload/")
+    suspend fun createDocument(@Body body: DocumentCreateBody): Response<DocumentDto>
+
+    @GET("api/v1/payments/")
+    suspend fun listPayments(@Query("order") orderId: Long? = null): Response<PaginatedResponse<PaymentDto>>
+
+    @POST("api/v1/payments/{id}/confirm/")
+    suspend fun confirmPayment(
+        @Path("id") paymentId: Long,
+        @Body body: PaymentConfirmBody
+    ): Response<PaymentDto>
+
+    @GET("api/v1/threads/")
+    suspend fun listThreads(@Query("order") orderId: Long? = null): Response<PaginatedResponse<MessageThreadDto>>
+
+    @POST("api/v1/messages/")
+    suspend fun sendMessage(@Body body: MessageCreateBody): Response<MessageDto>
 
     @POST("api/v1/sync/batch/")
-    suspend fun syncBatch(
-        @Header("Authorization") bearer: String,
-        @Body batch: SyncBatchRequestDto
-    ): Response<SyncBatchResponseDto>
-
-    @Multipart
-    @POST("api/v1/documents/upload/")
-    suspend fun uploadDocument(
-        @Header("Authorization") bearer: String,
-        @Part file: MultipartBody.Part
-    ): Response<DocumentUploadResponseDto>
+    suspend fun syncBatch(@Body batch: SyncBatchRequestDto): Response<SyncBatchResponseDto>
 }

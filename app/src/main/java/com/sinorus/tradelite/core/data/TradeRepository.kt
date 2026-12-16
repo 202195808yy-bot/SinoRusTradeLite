@@ -1,0 +1,501 @@
+package com.sinorus.tradelite.core.data
+
+import com.sinorus.tradelite.core.auth.SessionManager
+import com.sinorus.tradelite.core.auth.UserSession
+import com.sinorus.tradelite.core.database.DocumentEntity
+import com.sinorus.tradelite.core.database.MessageEntity
+import com.sinorus.tradelite.core.database.OrderEntity
+import com.sinorus.tradelite.core.database.OrderStageEntity
+import com.sinorus.tradelite.core.database.RequestEntity
+import com.sinorus.tradelite.core.database.SyncLogDao
+import com.sinorus.tradelite.core.database.SyncLogEntity
+import com.sinorus.tradelite.core.database.TradeDao
+import com.sinorus.tradelite.core.network.DashboardSummaryDto
+import com.sinorus.tradelite.core.network.DocumentCreateBody
+import com.sinorus.tradelite.core.network.DocumentDto
+import com.sinorus.tradelite.core.network.LoginRequestDto
+import com.sinorus.tradelite.core.network.MessageCreateBody
+import com.sinorus.tradelite.core.network.MessageDto
+import com.sinorus.tradelite.core.network.MessageThreadDto
+import com.sinorus.tradelite.core.network.OfferConfirmBody
+import com.sinorus.tradelite.core.network.OfferDto
+import com.sinorus.tradelite.core.network.OrderDto
+import com.sinorus.tradelite.core.network.OrderStageDto
+import com.sinorus.tradelite.core.network.PaymentConfirmBody
+import com.sinorus.tradelite.core.network.PaymentDto
+import com.sinorus.tradelite.core.network.RequestCreateBody
+import com.sinorus.tradelite.core.network.RequestDto
+import com.sinorus.tradelite.core.network.ShipmentDto
+import com.sinorus.tradelite.core.network.SyncBatchRequestDto
+import com.sinorus.tradelite.core.network.SyncOpDto
+import com.sinorus.tradelite.core.network.TrackingEventCreateBody
+import com.sinorus.tradelite.core.network.TrackingEventDto
+import com.sinorus.tradelite.core.network.TradeLiteApi
+import kotlinx.coroutines.flow.Flow
+import java.security.MessageDigest
+import java.time.Instant
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class TradeRepository @Inject constructor(
+    private val api: TradeLiteApi,
+    private val tradeDao: TradeDao,
+    private val syncLogDao: SyncLogDao,
+    private val sessionManager: SessionManager
+) {
+    val sessionFlow = sessionManager.session
+    val baseUrlFlow = sessionManager.baseUrl
+    val requestsFlow: Flow<List<RequestEntity>> = tradeDao.observeRequests()
+    val ordersFlow: Flow<List<OrderEntity>> = tradeDao.observeOrders()
+    val syncQueueFlow: Flow<List<SyncLogEntity>> = syncLogDao.observeQueue()
+
+    fun setBaseUrl(url: String) = sessionManager.setBaseUrl(url)
+    fun logout() = sessionManager.clearSession()
+
+    suspend fun checkHealth(): Result<String> = runCatching {
+        val res = api.health()
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        val body = res.body() ?: error("Empty health response")
+        "${body.service} v${body.version} (${body.status})"
+    }
+
+    suspend fun login(login: String, password: String): Result<UserSession> = runCatching {
+        val res = api.login(LoginRequestDto(login.trim(), password))
+        if (!res.isSuccessful) {
+            error("HTTP ${res.code()}: ${res.errorBody()?.string()?.take(120) ?: "Auth failed"}")
+        }
+        val body = res.body() ?: error("Empty login payload")
+        val p = body.profile
+        val userSession = UserSession(
+            userId = p.id,
+            login = p.username ?: p.login ?: login.trim(),
+            fullName = p.fullName.ifBlank { p.username ?: login.trim() },
+            roleCode = p.roleCode,
+            companyId = p.company ?: 1L,
+            companyName = p.companyNameRu?.takeIf { it.isNotBlank() } ?: p.companyNameCn?.takeIf { it.isNotBlank() } ?: "SinoRus TradeLite",
+            accessToken = body.access,
+            refreshToken = body.refresh
+        )
+        sessionManager.saveSession(userSession)
+        userSession
+    }
+
+    suspend fun fetchDashboard(): Result<DashboardSummaryDto> = runCatching {
+        val res = api.getDashboard()
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        res.body() ?: DashboardSummaryDto()
+    }
+
+    suspend fun fetchRequests(): Result<List<RequestDto>> = runCatching {
+        val res = api.listRequests()
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        val list = res.body()?.results.orEmpty()
+        tradeDao.insertRequests(list.map { r ->
+            val q = r.qty.toDoubleOrNull()?.toInt() ?: 1
+            RequestEntity(
+                id = r.id,
+                clientUid = r.clientUid,
+                number = r.number,
+                title = r.title,
+                categoryCode = r.categoryCode,
+                qtyMin = q,
+                qtyMax = q,
+                unit = r.unit,
+                currency = r.currency,
+                incoterms = r.incoterms ?: "CIF",
+                deadline = r.deadline ?: "",
+                status = r.status,
+                version = r.version
+            )
+        })
+        list
+    }
+
+    suspend fun createRequest(
+        title: String,
+        categoryCode: String,
+        qty: String,
+        unit: String,
+        targetPrice: String?,
+        currency: String,
+        incoterms: String,
+        deadline: String?
+    ): Result<RequestDto> {
+        val user = sessionManager.session.value
+        val uid = UUID.randomUUID().toString()
+        val opUid = UUID.randomUUID().toString()
+        val number = "RFQ-2026-${(1000..9999).random()}"
+        val qtyInt = qty.toDoubleOrNull()?.toInt() ?: 500
+        val localId = System.currentTimeMillis() % 1_000_000L + 10_000L
+
+        // 1. Offline-First: always persist RequestEntity to Room + enqueue SyncLogEntity
+        tradeDao.insertRequest(
+            RequestEntity(
+                id = localId,
+                clientUid = uid,
+                number = number,
+                title = title,
+                categoryCode = categoryCode,
+                qtyMin = qtyInt,
+                qtyMax = qtyInt,
+                unit = unit,
+                currency = currency,
+                incoterms = incoterms,
+                deadline = deadline ?: "",
+                status = "open",
+                version = 1
+            )
+        )
+        syncLogDao.enqueue(
+            SyncLogEntity(
+                operationUid = opUid,
+                entity = "requests",
+                orderNumber = number,
+                operation = "create",
+                summary = "RFQ: $title ($qty $unit)",
+                clientTsIso = Instant.now().toString(),
+                status = "pending"
+            )
+        )
+
+        val body = RequestCreateBody(
+            clientUid = uid,
+            number = number,
+            buyer = user?.userId ?: 1L,
+            company = user?.companyId ?: 1L,
+            title = title,
+            categoryCode = categoryCode,
+            qty = qty,
+            unit = unit,
+            targetPrice = targetPrice,
+            currency = currency,
+            incoterms = incoterms,
+            deadline = deadline,
+            status = "open"
+        )
+        return try {
+            val res = api.createRequest(body)
+            if (res.isSuccessful && res.body() != null) {
+                val created = res.body()!!
+                syncLogDao.updateStatus(opUid, "applied")
+                tradeDao.insertRequest(
+                    RequestEntity(
+                        id = created.id,
+                        clientUid = created.clientUid,
+                        number = created.number,
+                        title = created.title,
+                        categoryCode = created.categoryCode,
+                        qtyMin = qtyInt,
+                        qtyMax = qtyInt,
+                        unit = created.unit,
+                        currency = created.currency,
+                        incoterms = created.incoterms ?: incoterms,
+                        deadline = created.deadline ?: "",
+                        status = created.status,
+                        version = created.version
+                    )
+                )
+                Result.success(created)
+            } else {
+                Result.failure(IllegalStateException("HTTP ${res.code()} — saved to Room & sync_log"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun compareOffers(requestId: Long): Result<List<OfferDto>> = runCatching {
+        val res = api.compareOffers(requestId)
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        res.body().orEmpty()
+    }
+
+    fun computeOrderSignatureSha256(
+        offerId: Long,
+        supplierName: String,
+        amount: String,
+        currency: String
+    ): String {
+        val signer = sessionManager.session.value?.login ?: "buyer@sinorus.ru"
+        val ts = Instant.now().toString().take(16)
+        return sha256("63-FZ-PEP|offer=$offerId|supplier=$supplierName|amount=$amount$currency|signer=$signer|ts=$ts")
+    }
+
+    suspend fun confirmOffer(offerId: Long, signatureSha256: String): Result<OrderDto> = runCatching {
+        val opUid = UUID.randomUUID().toString()
+        syncLogDao.enqueue(
+            SyncLogEntity(
+                operationUid = opUid,
+                entity = "orders",
+                orderNumber = "OFFER-$offerId",
+                operation = "create",
+                summary = "E-Sign 63-FZ SHA-256: ${signatureSha256.take(16)}...",
+                clientTsIso = Instant.now().toString(),
+                status = "pending"
+            )
+        )
+        val res = api.confirmOffer(offerId, OfferConfirmBody(signatureSha256))
+        if (!res.isSuccessful) error("HTTP ${res.code()}: ${res.errorBody()?.string()?.take(120)}")
+        val order = res.body() ?: error("Empty order response")
+        syncLogDao.updateStatus(opUid, "applied")
+        cacheOrders(listOf(order))
+        order
+    }
+
+    suspend fun fetchOrders(): Result<List<OrderDto>> = runCatching {
+        val res = api.listOrders()
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        val list = res.body()?.results.orEmpty()
+        cacheOrders(list)
+        list
+    }
+
+    suspend fun completeStage(orderId: Long, orderNumber: String, stageCode: String): Result<OrderStageDto> {
+        return try {
+            val res = api.completeStage(orderId, stageCode)
+            if (res.isSuccessful && res.body() != null) {
+                val dto = res.body()!!
+                tradeDao.completeStage(dto.id, dto.actualDate ?: Instant.now().toString().take(10))
+                Result.success(dto)
+            } else {
+                enqueueOffline("order_stages", orderNumber, "update", "Complete stage $stageCode")
+                Result.failure(IllegalStateException("HTTP ${res.code()} — queued offline"))
+            }
+        } catch (e: Exception) {
+            enqueueOffline("order_stages", orderNumber, "update", "Complete stage $stageCode")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchShipments(orderId: Long? = null): Result<List<ShipmentDto>> = runCatching {
+        val res = api.listShipments(orderId)
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        res.body()?.results.orEmpty()
+    }
+
+    suspend fun addTrackingEvent(
+        shipmentId: Long,
+        orderNumber: String,
+        location: String,
+        statusCode: String
+    ): Result<TrackingEventDto> {
+        return try {
+            val res = api.addTrackingEvent(shipmentId, TrackingEventCreateBody(location, statusCode))
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                enqueueOffline("tracking_events", orderNumber, "create", "$statusCode · $location")
+                Result.failure(IllegalStateException("HTTP ${res.code()} — queued offline"))
+            }
+        } catch (e: Exception) {
+            enqueueOffline("tracking_events", orderNumber, "create", "$statusCode · $location")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recordBarcodeScan(barcode: String, orderNumber: String): Result<String> {
+        val shipments = fetchShipments().getOrNull().orEmpty()
+        val target = shipments.firstOrNull()
+        return if (target != null) {
+            addTrackingEvent(
+                shipmentId = target.id,
+                orderNumber = target.orderNumber ?: orderNumber,
+                location = "EAN-13/QR: $barcode (${target.number})",
+                statusCode = "SCANNED_CHECKPOINT"
+            ).map { "Synced barcode $barcode to ${target.number}" }
+        } else {
+            enqueueOffline("tracking_events", orderNumber, "create", "Barcode scan: $barcode")
+            Result.success("Saved barcode $barcode to offline sync queue")
+        }
+    }
+
+    suspend fun fetchDocuments(orderId: Long? = null): Result<List<DocumentDto>> = runCatching {
+        val res = api.listDocuments(orderId)
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        val docs = res.body()?.results.orEmpty()
+        tradeDao.insertDocuments(docs.map {
+            DocumentEntity(
+                id = it.id,
+                orderId = it.order,
+                typeCode = it.typeCode ?: "DOC",
+                title = it.typeNameRu ?: it.fileUrl.substringAfterLast('/'),
+                status = it.status,
+                expiresAt = it.expiresAt
+            )
+        })
+        docs
+    }
+
+    suspend fun uploadDocumentRecord(
+        orderId: Long,
+        orderNumber: String,
+        typeId: Long,
+        fileName: String
+    ): Result<DocumentDto> {
+        val userId = sessionManager.session.value?.userId ?: 1L
+        val hash = sha256("$orderNumber:$fileName:${System.currentTimeMillis()}")
+        val body = DocumentCreateBody(
+            order = orderId,
+            type = typeId,
+            fileUrl = "s3://tradelite-documents/orders/$orderNumber/$fileName",
+            fileHash = hash,
+            sizeKb = 640,
+            uploadedBy = userId
+        )
+        return try {
+            val res = api.createDocument(body)
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                enqueueOffline("documents", orderNumber, "create", "Upload $fileName (SHA-256 ${hash.take(8)})")
+                Result.failure(IllegalStateException("HTTP ${res.code()} — queued offline"))
+            }
+        } catch (e: Exception) {
+            enqueueOffline("documents", orderNumber, "create", "Upload $fileName (SHA-256 ${hash.take(8)})")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchPayments(orderId: Long? = null): Result<List<PaymentDto>> = runCatching {
+        val res = api.listPayments(orderId)
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        res.body()?.results.orEmpty()
+    }
+
+    suspend fun confirmPayment(paymentId: Long, orderNumber: String, bankRef: String): Result<PaymentDto> {
+        return try {
+            val res = api.confirmPayment(paymentId, PaymentConfirmBody(bankRef))
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                enqueueOffline("payments", orderNumber, "update", "Confirm payment #$paymentId ($bankRef)")
+                Result.failure(IllegalStateException("HTTP ${res.code()} — queued offline"))
+            }
+        } catch (e: Exception) {
+            enqueueOffline("payments", orderNumber, "update", "Confirm payment #$paymentId ($bankRef)")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchThreads(orderId: Long? = null): Result<List<MessageThreadDto>> = runCatching {
+        val res = api.listThreads(orderId)
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        val threads = res.body()?.results.orEmpty()
+        threads.forEach { t ->
+            tradeDao.insertMessages(t.messages.map { m ->
+                MessageEntity(
+                    id = m.id,
+                    threadId = m.thread,
+                    senderName = m.senderName ?: "User #${m.sender}",
+                    bodyOriginal = m.bodyOriginal,
+                    bodyTranslated = m.bodyTranslated ?: ""
+                )
+            })
+        }
+        threads
+    }
+
+    suspend fun sendMessage(threadId: Long, text: String, srcLang: String, dstLang: String): Result<MessageDto> {
+        val userId = sessionManager.session.value?.userId ?: 1L
+        return try {
+            val res = api.sendMessage(MessageCreateBody(threadId, userId, text, srcLang, dstLang))
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                enqueueOffline("messages", "THREAD-$threadId", "create", text.take(80))
+                Result.failure(IllegalStateException("HTTP ${res.code()} — queued offline"))
+            }
+        } catch (e: Exception) {
+            enqueueOffline("messages", "THREAD-$threadId", "create", text.take(80))
+            Result.failure(e)
+        }
+    }
+
+    suspend fun enqueueOffline(entity: String, orderNumber: String, operation: String, summary: String) {
+        syncLogDao.enqueue(
+            SyncLogEntity(
+                operationUid = UUID.randomUUID().toString(),
+                entity = entity,
+                orderNumber = orderNumber,
+                operation = operation,
+                summary = summary,
+                clientTsIso = Instant.now().toString(),
+                status = "pending"
+            )
+        )
+    }
+
+    suspend fun syncPendingNow(): Result<Int> = runCatching {
+        val pending = syncLogDao.getPendingOnce()
+        if (pending.isEmpty()) return@runCatching 0
+        val batch = SyncBatchRequestDto(
+            operations = pending.map { op ->
+                SyncOpDto(
+                    operationUid = op.operationUid,
+                    entity = op.entity,
+                    operation = op.operation.lowercase(),
+                    baseVersion = 1,
+                    payload = mapOf(
+                        "order_number" to op.orderNumber,
+                        "summary" to op.summary
+                    ),
+                    clientTs = op.clientTsIso
+                )
+            }
+        )
+        val res = api.syncBatch(batch)
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        val results = res.body()?.results.orEmpty()
+        results.forEach { r -> syncLogDao.updateStatus(r.operationUid, r.status) }
+        results.count { it.status == "applied" }
+    }
+
+    private suspend fun cacheOrders(orders: List<OrderDto>) {
+        tradeDao.insertOrders(orders.map { o ->
+            OrderEntity(
+                id = o.id,
+                number = o.number,
+                supplierName = o.supplierCompanyRu ?: o.supplierCompanyCn ?: "Supplier",
+                itemTitle = o.requestTitle ?: o.number,
+                totalAmount = o.totalAmount.toDoubleOrNull() ?: 0.0,
+                currency = o.currency,
+                status = o.status,
+                version = o.version
+            )
+        })
+        orders.forEach { o ->
+            if (o.stages.isNotEmpty()) {
+                tradeDao.insertStages(o.stages.map { s ->
+                    OrderStageEntity(
+                        id = s.id,
+                        orderId = s.order,
+                        stageCode = s.stageCode,
+                        title = stageDisplayName(s.stageCode),
+                        plannedDate = s.plannedDate,
+                        actualDate = s.actualDate,
+                        status = s.status,
+                        version = s.version
+                    )
+                })
+            }
+        }
+    }
+
+    private fun stageDisplayName(code: String): String = when (code) {
+        "SPEC_SIGNED" -> "1. Спецификация подписана / 规格签约"
+        "PRODUCTION" -> "2. Производство / 备货生产"
+        "PACKING" -> "3. Упаковка и маркировка / 打包贴标"
+        "DISPATCHED" -> "4. Отгрузка партии / 批次发运"
+        "CUSTOMS" -> "5. Таможня / 口岸报关"
+        "DELIVERED" -> "6. Приёмка на складе / 签收完成"
+        "SETTLED" -> "7. Расчёты и закрытие / 财务结算归档"
+        else -> code
+    }
+
+    private fun sha256(input: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+}

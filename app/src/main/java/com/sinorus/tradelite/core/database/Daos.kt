@@ -8,6 +8,15 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TradeDao {
+    @Query("SELECT * FROM requests ORDER BY id DESC")
+    fun observeRequests(): Flow<List<RequestEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRequest(item: RequestEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRequests(items: List<RequestEntity>)
+
     @Query("SELECT * FROM orders ORDER BY id DESC")
     fun observeOrders(): Flow<List<OrderEntity>>
 

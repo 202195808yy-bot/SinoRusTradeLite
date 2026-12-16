@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,10 +17,15 @@ import androidx.compose.ui.platform.LocalContext
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.designsystem.TradeLiteTheme
 import com.sinorus.tradelite.navigation.AppNavGraph
+import com.sinorus.tradelite.ui.TradeAppViewModel
+import com.sinorus.tradelite.ui.auth.AuthViewModel
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private val authViewModel: AuthViewModel by viewModels()
+    private val tradeViewModel: TradeAppViewModel by viewModels()
+
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrapContext(newBase))
     }
@@ -44,7 +50,10 @@ class MainActivity : ComponentActivity() {
                 LocalConfiguration provides localizedConfig
             ) {
                 TradeLiteTheme {
-                    AppNavGraph()
+                    AppNavGraph(
+                        authViewModel = authViewModel,
+                        sharedViewModel = tradeViewModel
+                    )
                 }
             }
         }

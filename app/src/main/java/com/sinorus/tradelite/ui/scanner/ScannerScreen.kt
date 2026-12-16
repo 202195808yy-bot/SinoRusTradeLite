@@ -24,9 +24,15 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,12 +47,17 @@ import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.PrimaryBottomButton
 import com.sinorus.tradelite.core.designsystem.StatusGreen
 import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
+import com.sinorus.tradelite.ui.TradeAppViewModel
 
-/** Figure 21: Dark Viewfinder Offline Barcode / QR Scanner with safe-area & i18n layout (UC-07). */
 @Composable
-fun ScannerScreen(onBack: () -> Unit = {}, onBound: () -> Unit) {
+fun ScannerScreen(
+    viewModel: TradeAppViewModel,
+    onBack: () -> Unit = {},
+    onBound: () -> Unit
+) {
     val darkBg = Color(0xFF0F172A)
     val darkCard = Color(0xFF1E293B)
+    var scannedCode by remember { mutableStateOf("4607012345678") }
 
     Column(
         modifier = Modifier
@@ -85,7 +96,7 @@ fun ScannerScreen(onBack: () -> Unit = {}, onBound: () -> Unit) {
                             }
                             Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFFEF4444)))
                         }
-                        Text("4 607012 345678", color = Color.Black, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                        Text(scannedCode, color = Color.Black, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                     }
                 }
                 Text(stringResource(R.string.scanner_offline_hint), color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall)
@@ -103,13 +114,28 @@ fun ScannerScreen(onBack: () -> Unit = {}, onBound: () -> Unit) {
                     PillBadge(stringResource(R.string.scanner_badge), StatusGreenSoft, StatusGreen)
                     Text("EAN-13 · UC-07", color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall)
                 }
-                Text("4607012345678", color = Color.White, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = scannedCode,
+                    onValueChange = { scannedCode = it },
+                    label = { Text(stringResource(R.string.scanner_code_label), color = Color(0xFF94A3B8)) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = BrandBlue,
+                        unfocusedBorderColor = Color(0xFF475569)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Text(stringResource(R.string.scanner_batch), color = Color(0xFFE2E8F0), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.scanner_order), color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall)
             }
         }
 
         Spacer(Modifier.height(4.dp))
-        PrimaryBottomButton(text = stringResource(R.string.scanner_bind_btn), onClick = onBound)
+        PrimaryBottomButton(
+            text = stringResource(R.string.scanner_bind_btn),
+            onClick = { viewModel.recordBarcodeScan(scannedCode, onDone = onBound) }
+        )
     }
 }

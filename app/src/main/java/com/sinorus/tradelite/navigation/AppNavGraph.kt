@@ -18,11 +18,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -35,6 +37,8 @@ import com.sinorus.tradelite.core.designsystem.CardWhite
 import com.sinorus.tradelite.core.designsystem.PageBg
 import com.sinorus.tradelite.core.designsystem.StatusRed
 import com.sinorus.tradelite.core.designsystem.TextMuted
+import com.sinorus.tradelite.ui.TradeAppViewModel
+import com.sinorus.tradelite.ui.auth.AuthViewModel
 import com.sinorus.tradelite.ui.auth.LoginScreen
 import com.sinorus.tradelite.ui.chat.ChatScreen
 import com.sinorus.tradelite.ui.docs.DocumentsScreen
@@ -66,11 +70,16 @@ object Routes {
 }
 
 @Composable
-fun AppNavGraph() {
+fun AppNavGraph(
+    authViewModel: AuthViewModel,
+    sharedViewModel: TradeAppViewModel
+) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: Routes.LOGIN
     val showBottomBar = currentRoute != Routes.LOGIN && currentRoute != Routes.SCANNER
+    val uiState by sharedViewModel.uiState.collectAsState()
+    val msgCount = uiState.threads.sumOf { it.messages.size }
 
     val navItemColors = NavigationBarItemDefaults.colors(
         selectedIconColor = BrandBlue,
@@ -109,7 +118,11 @@ fun AppNavGraph() {
                                 selected = currentRoute == Routes.CHAT,
                                 onClick = { navController.navigate(Routes.CHAT) { launchSingleTop = true } },
                                 icon = {
-                                    BadgedBox(badge = { Badge(containerColor = StatusRed, contentColor = Color.White) { Text("3") } }) {
+                                    BadgedBox(badge = {
+                                        if (msgCount > 0) {
+                                            Badge(containerColor = StatusRed, contentColor = Color.White) { Text("$msgCount") }
+                                        }
+                                    }) {
                                         Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null)
                                     }
                                 },
@@ -136,7 +149,9 @@ fun AppNavGraph() {
         ) {
             composable(Routes.LOGIN) {
                 LoginScreen(
+                    viewModel = authViewModel,
                     onLoginSuccess = {
+                        sharedViewModel.refreshAll()
                         navController.navigate(Routes.HOME) {
                             popUpTo(Routes.LOGIN) { inclusive = true }
                             launchSingleTop = true
@@ -144,39 +159,48 @@ fun AppNavGraph() {
                     }
                 )
             }
-            composable(Routes.HOME) { HomeScreen(onNavigate = { navController.navigate(it) }) }
+            composable(Routes.HOME) {
+                HomeScreen(viewModel = sharedViewModel, onNavigate = { navController.navigate(it) })
+            }
             composable(Routes.CREATE_RFQ) {
                 CreateRequestScreen(
+                    viewModel = sharedViewModel,
                     onBack = { navController.popBackStack() },
                     onNext = { navController.navigate(Routes.COMPARE_OFFERS) }
                 )
             }
             composable(Routes.COMPARE_OFFERS) {
                 OfferCompareScreen(
+                    viewModel = sharedViewModel,
                     onBack = { navController.popBackStack() },
                     onConfirmOffer = { navController.navigate(Routes.ORDER_CREATE) }
                 )
             }
             composable(Routes.ORDER_CREATE) {
                 OrderCreateScreen(
+                    viewModel = sharedViewModel,
                     onBack = { navController.popBackStack() },
                     onSubmitted = { navController.navigate(Routes.ORDER_DETAIL) }
                 )
             }
-            composable(Routes.ORDER_DETAIL) { OrderDetailScreen(onNavigate = { navController.navigate(it) }) }
+            composable(Routes.ORDER_DETAIL) {
+                OrderDetailScreen(viewModel = sharedViewModel, onNavigate = { navController.navigate(it) })
+            }
             composable(Routes.SCANNER) {
                 ScannerScreen(
+                    viewModel = sharedViewModel,
                     onBack = { navController.popBackStack() },
                     onBound = { navController.popBackStack() }
                 )
             }
-            composable(Routes.DOCUMENTS) { DocumentsScreen() }
-            composable(Routes.TRACKING) { TrackingScreen(onBack = { navController.popBackStack() }) }
-            composable(Routes.PAYMENTS) { PaymentsScreen() }
-            composable(Routes.CHAT) { ChatScreen() }
-            composable(Routes.SYNC) { OfflineSyncScreen(onBack = { navController.popBackStack() }) }
+            composable(Routes.DOCUMENTS) { DocumentsScreen(viewModel = sharedViewModel) }
+            composable(Routes.TRACKING) { TrackingScreen(viewModel = sharedViewModel, onBack = { navController.popBackStack() }) }
+            composable(Routes.PAYMENTS) { PaymentsScreen(viewModel = sharedViewModel) }
+            composable(Routes.CHAT) { ChatScreen(viewModel = sharedViewModel) }
+            composable(Routes.SYNC) { OfflineSyncScreen(viewModel = sharedViewModel, onBack = { navController.popBackStack() }) }
             composable(Routes.SETTINGS) {
                 SettingsAdminScreen(
+                    viewModel = sharedViewModel,
                     onOpenSync = { navController.navigate(Routes.SYNC) },
                     onLogout = {
                         navController.navigate(Routes.LOGIN) {

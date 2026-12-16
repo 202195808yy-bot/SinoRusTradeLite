@@ -3,6 +3,7 @@ package com.sinorus.tradelite.ui.auth
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +20,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,8 +48,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
+import com.sinorus.tradelite.core.localizedRole
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardBorder
@@ -56,18 +61,34 @@ import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.PrimaryBottomButton
 import com.sinorus.tradelite.core.designsystem.StatusGreen
 import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
+import com.sinorus.tradelite.core.designsystem.StatusRed
+import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 
-/** Figure 14: Authentication Screen with instant ZH/RU/EN language switcher and safe-area layout. */
 @Composable
-fun LoginScreen(onLoginSuccess: () -> Unit) {
+fun LoginScreen(
+    viewModel: AuthViewModel,
+    onLoginSuccess: () -> Unit
+) {
     val context = LocalContext.current
     val currentLang by LocaleHelper.currentLang.collectAsState()
-    val languages = listOf("zh" to "中文", "ru" to "Русский", "en" to "EN")
+    val uiState by viewModel.uiState.collectAsState()
+    val savedBaseUrl by viewModel.baseUrlFlow.collectAsState()
 
-    var email by remember { mutableStateOf("i.ivanov@company.ru") }
-    var password by remember { mutableStateOf("••••••••") }
+    val languages = listOf("zh" to "中文", "ru" to "Русский", "en" to "EN")
+    val demoRoles = listOf(
+        stringResource(R.string.role_r1) to "buyer_ivan",
+        stringResource(R.string.role_r2) to "supplier_li",
+        stringResource(R.string.role_r3) to "logistics_sergey",
+        stringResource(R.string.role_r4) to "customs_elena",
+        stringResource(R.string.role_r5) to "finance_olga",
+        stringResource(R.string.role_r6) to "admin_yao"
+    )
+
+    var email by remember { mutableStateOf("buyer_ivan") }
+    var password by remember { mutableStateOf("TradeLite2026!") }
+    var serverUrl by remember(savedBaseUrl) { mutableStateOf(savedBaseUrl) }
 
     Column(
         modifier = Modifier
@@ -77,7 +98,6 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
             .padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Top-right segmented language switcher (中文 / Русский / EN)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -92,9 +112,7 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                             color = if (selected) BrandBlue else Color.Transparent,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable {
-                                    if (!selected) LocaleHelper.setLanguage(context, code)
-                                }
+                                .clickable { if (!selected) LocaleHelper.setLanguage(context, code) }
                         ) {
                             Text(
                                 text = label,
@@ -116,30 +134,47 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
             shape = RoundedCornerShape(18.dp),
             color = BrandBlue,
             shadowElevation = 4.dp,
-            modifier = Modifier.size(58.dp)
+            modifier = Modifier.size(56.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Language, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
+                Icon(Icons.Outlined.Language, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text("SinoRus TradeLite", color = TextMain, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(4.dp))
         Text(
             text = stringResource(R.string.login_subtitle),
             color = TextMuted,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         PillBadge(stringResource(R.string.login_badge), BrandBlueSoft, BrandBlue)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
+
+        // Quick RBAC demo account selector
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            demoRoles.forEach { (label, loginAddr) ->
+                FilterChip(
+                    selected = email == loginAddr,
+                    onClick = {
+                        email = loginAddr
+                        password = "TradeLite2026!"
+                    },
+                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
 
         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.login_card_title), color = TextMain, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.login_card_hint), color = TextMuted, style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
@@ -155,46 +190,68 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Text(
-                        text = stringResource(R.string.login_forgot),
-                        color = BrandBlue,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                PrimaryBottomButton(text = stringResource(R.string.login_button), onClick = onLoginSuccess)
+
+                // Django Server URL configuration for Emulator (10.0.2.2) or LAN IP
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = {
+                        serverUrl = it
+                        viewModel.updateBaseUrl(it)
+                    },
+                    label = { Text(stringResource(R.string.server_url_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    HorizontalDivider(modifier = Modifier.weight(1f), color = CardBorder)
-                    Text(stringResource(R.string.login_or), color = TextMuted, style = MaterialTheme.typography.labelSmall)
-                    HorizontalDivider(modifier = Modifier.weight(1f), color = CardBorder)
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.updateBaseUrl(serverUrl)
+                            viewModel.checkServerHealth()
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Outlined.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(stringResource(R.string.ping_api_btn), style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (uiState.isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    }
                 }
 
-                OutlinedButton(
-                    onClick = onLoginSuccess,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, CardBorder),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.login_otp),
-                        color = TextMain,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                uiState.healthStatus?.let { ok ->
+                    PillBadge(ok, StatusGreenSoft, StatusGreen)
                 }
+                uiState.error?.let { err ->
+                    Surface(shape = RoundedCornerShape(10.dp), color = StatusRedSoft, modifier = Modifier.fillMaxWidth()) {
+                        Text(err, color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                    }
+                }
+
+                PrimaryBottomButton(
+                    text = if (uiState.isLoading) stringResource(R.string.connecting_label) else stringResource(R.string.login_button),
+                    onClick = {
+                        viewModel.updateBaseUrl(serverUrl)
+                        viewModel.login(email, password, onLoginSuccess)
+                    }
+                )
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
-        CleanWhiteCard(modifier = Modifier.fillMaxWidth(), onClick = onLoginSuccess) {
+        CleanWhiteCard(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                viewModel.updateBaseUrl(serverUrl)
+                viewModel.login(email, password, onLoginSuccess)
+            }
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -210,13 +267,12 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             text = stringResource(R.string.login_version),
             color = TextMuted,
             style = MaterialTheme.typography.labelSmall,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(12.dp))
     }
 }

@@ -24,14 +24,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.PriorityHigh
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,11 +45,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sinorus.tradelite.R
+import com.sinorus.tradelite.core.LocaleHelper
+import com.sinorus.tradelite.core.localizedRole
+import com.sinorus.tradelite.core.localizedStatus
+import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueBorder
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardBorder
 import com.sinorus.tradelite.core.designsystem.CardWhite
+import com.sinorus.tradelite.core.designsystem.OfflineBanner
 import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.StatusAmber
 import com.sinorus.tradelite.core.designsystem.StatusAmberSoft
@@ -57,6 +66,7 @@ import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.navigation.Routes
+import com.sinorus.tradelite.ui.TradeAppViewModel
 
 private data class HomeTaskItem(
     val dealNo: String,
@@ -70,37 +80,90 @@ private data class HomeTaskItem(
     val route: String
 )
 
-/**
- * High-fidelity Home Screen matching Figure 15 of the course design specification.
- */
 @Composable
-fun HomeScreen(onNavigate: (String) -> Unit) {
-    val tasks = listOf(
-        HomeTaskItem(
-            dealNo = "TR-2026-0418", ucCode = "UC-04", timeLabel = stringResource(R.string.task_1_time),
-            title = stringResource(R.string.task_1_title), subtitle = stringResource(R.string.task_1_sub),
-            accentColor = BrandBlue, badgeBg = BrandBlueSoft, badgeFg = BrandBlue,
-            route = Routes.COMPARE_OFFERS
-        ),
-        HomeTaskItem(
-            dealNo = "TR-2026-0402", ucCode = "UC-05", timeLabel = stringResource(R.string.task_2_time),
-            title = stringResource(R.string.task_2_title), subtitle = stringResource(R.string.task_2_sub),
-            accentColor = StatusGreen, badgeBg = StatusGreenSoft, badgeFg = StatusGreen,
-            route = Routes.ORDER_DETAIL
-        ),
-        HomeTaskItem(
-            dealNo = "TR-2026-0397", ucCode = "UC-08", timeLabel = stringResource(R.string.task_3_time),
-            title = stringResource(R.string.task_3_title), subtitle = stringResource(R.string.task_3_sub),
-            accentColor = StatusAmber, badgeBg = StatusAmberSoft, badgeFg = StatusAmber,
-            route = Routes.DOCUMENTS
-        ),
-        HomeTaskItem(
-            dealNo = "TR-2026-0391", ucCode = "UC-10", timeLabel = stringResource(R.string.task_4_time),
-            title = stringResource(R.string.task_4_title), subtitle = stringResource(R.string.task_4_sub),
-            accentColor = StatusRed, badgeBg = StatusRedSoft, badgeFg = StatusRed,
-            route = Routes.PAYMENTS
-        )
-    )
+fun HomeScreen(
+    viewModel: TradeAppViewModel,
+    onNavigate: (String) -> Unit
+) {
+    val state by viewModel.uiState.collectAsState()
+    val session by viewModel.sessionFlow.collectAsState()
+    val syncQueue by viewModel.syncQueueFlow.collectAsState()
+    val currentLang by LocaleHelper.currentLang.collectAsState()
+    val pendingSyncCount = syncQueue.count { it.status == "pending" }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshAll()
+    }
+
+    val openRfq = state.requests.firstOrNull { it.status != "confirmed" }
+    val firstOrder = state.orders.firstOrNull()
+    val pendingDoc = state.documents.firstOrNull { it.status != "verified" }
+    val pendingPay = state.payments.firstOrNull { it.status != "confirmed" }
+
+    val tasks = buildList {
+        if (openRfq != null) {
+            add(
+                HomeTaskItem(
+                    dealNo = openRfq.number,
+                    ucCode = "UC-04",
+                    timeLabel = stringResource(R.string.home_offers_count, state.offers.size),
+                    title = openRfq.title,
+                    subtitle = "${openRfq.qty} ${openRfq.unit} · ${openRfq.incoterms ?: "CIF"} · ${openRfq.currency}",
+                    accentColor = BrandBlue,
+                    badgeBg = BrandBlueSoft,
+                    badgeFg = BrandBlue,
+                    route = Routes.COMPARE_OFFERS
+                )
+            )
+        }
+        if (firstOrder != null) {
+            val doneStages = firstOrder.stages.count { it.status == "completed" }
+            val supName = pickByLang(currentLang, firstOrder.supplierCompanyCn, firstOrder.supplierCompanyRu, "")
+            add(
+                HomeTaskItem(
+                    dealNo = firstOrder.number,
+                    ucCode = "UC-05",
+                    timeLabel = stringResource(R.string.home_stages_progress, doneStages, firstOrder.stages.size),
+                    title = firstOrder.requestTitle ?: firstOrder.number,
+                    subtitle = "$supName · ${firstOrder.totalAmount} ${firstOrder.currency}",
+                    accentColor = StatusGreen,
+                    badgeBg = StatusGreenSoft,
+                    badgeFg = StatusGreen,
+                    route = Routes.ORDER_DETAIL
+                )
+            )
+        }
+        if (pendingDoc != null) {
+            add(
+                HomeTaskItem(
+                    dealNo = pendingDoc.orderNumber ?: "DOC #${pendingDoc.id}",
+                    ucCode = "UC-08",
+                    timeLabel = localizedStatus(pendingDoc.status),
+                    title = pickByLang(currentLang, pendingDoc.typeNameCn, pendingDoc.typeNameRu, pendingDoc.typeCode ?: "DOC"),
+                    subtitle = stringResource(R.string.home_expires_kb, pendingDoc.expiresAt ?: "—", pendingDoc.sizeKb),
+                    accentColor = StatusAmber,
+                    badgeBg = StatusAmberSoft,
+                    badgeFg = StatusAmber,
+                    route = Routes.DOCUMENTS
+                )
+            )
+        }
+        if (pendingPay != null) {
+            add(
+                HomeTaskItem(
+                    dealNo = pendingPay.number,
+                    ucCode = "UC-10",
+                    timeLabel = localizedStatus(pendingPay.status),
+                    title = "${pendingPay.amount} ${pendingPay.currency}",
+                    subtitle = stringResource(R.string.home_order_method, pendingPay.orderNumber ?: "#${pendingPay.order}", pendingPay.method),
+                    accentColor = StatusRed,
+                    badgeBg = StatusRedSoft,
+                    badgeFg = StatusRed,
+                    route = Routes.PAYMENTS
+                )
+            )
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -109,7 +172,6 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Top Header (Greeting + Search + Role Pill)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -117,24 +179,31 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.greeting_prefix), color = BrandBlue, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.greeting_user), color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.greeting_sub), color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                Text(session?.fullName ?: stringResource(R.string.greeting_user), color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(session?.companyName ?: stringResource(R.string.greeting_sub), color = TextMuted, style = MaterialTheme.typography.bodySmall)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = CircleShape, color = CardWhite, border = BorderStroke(1.dp, CardBorder), modifier = Modifier.size(36.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Search, contentDescription = null, tint = TextMuted, modifier = Modifier.size(18.dp))
-                    }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { viewModel.refreshAll() }) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh", tint = BrandBlue)
                 }
-                Surface(shape = CircleShape, color = BrandBlueSoft, border = BorderStroke(1.dp, BrandBlueBorder), modifier = Modifier.size(36.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.role_badge), color = BrandBlue, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    }
-                }
+                PillBadge(
+                    text = localizedRole(session?.roleCode),
+                    bg = BrandBlueSoft,
+                    fg = BrandBlue
+                )
             }
         }
 
-        // Dual KPI Cards (Attention Red + Active Deals Blue)
+        if (!state.isOnline) {
+            OfflineBanner(state.errorMessage ?: stringResource(R.string.offline_banner))
+        }
+        state.bannerMessage?.let { msg ->
+            Surface(shape = RoundedCornerShape(10.dp), color = StatusGreenSoft, modifier = Modifier.fillMaxWidth()) {
+                Text(msg, color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+            }
+        }
+
+        // Dual KPI Cards powered by live Django GET /api/v1/trade/dashboard/
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(
                 modifier = Modifier.weight(1f),
@@ -144,13 +213,13 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("4", color = StatusRed, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Text("${state.dashboard.attentionRequired}", color = StatusRed, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                         Box(Modifier.size(28.dp).background(StatusAmberSoft, CircleShape), contentAlignment = Alignment.Center) {
                             Icon(Icons.Outlined.PriorityHigh, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(16.dp))
                         }
                     }
                     Text(stringResource(R.string.kpi_attention_title), color = StatusRed, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.kpi_attention_sub), color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.home_kpi_rfq_stages, state.dashboard.openRequests, state.dashboard.pendingStages), color = TextMuted, style = MaterialTheme.typography.labelSmall)
                 }
             }
 
@@ -162,18 +231,17 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("12", color = BrandBlue, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Text("${state.dashboard.activeOrders}", color = BrandBlue, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                         Box(Modifier.size(28.dp).background(Color(0xFFDBEAFE), CircleShape), contentAlignment = Alignment.Center) {
                             Icon(Icons.Outlined.Check, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(16.dp))
                         }
                     }
                     Text(stringResource(R.string.kpi_active_title), color = BrandBlue, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.kpi_active_sub), color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.home_sync_pending, pendingSyncCount), color = TextMuted, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
 
-        // Quick Action Pills
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -181,16 +249,19 @@ fun HomeScreen(onNavigate: (String) -> Unit) {
             QuickActionPill(stringResource(R.string.chip_scan), BrandBlueSoft, BrandBlue) { onNavigate(Routes.SCANNER) }
             QuickActionPill(stringResource(R.string.chip_rfq), CardWhite, TextMain, CardBorder) { onNavigate(Routes.CREATE_RFQ) }
             QuickActionPill(stringResource(R.string.chip_docs), CardWhite, TextMain, CardBorder) { onNavigate(Routes.DOCUMENTS) }
-            QuickActionPill(stringResource(R.string.chip_sync), StatusGreenSoft, StatusGreen) { onNavigate(Routes.SYNC) }
+            QuickActionPill("${stringResource(R.string.chip_sync)} ($pendingSyncCount)", StatusGreenSoft, StatusGreen) { onNavigate(Routes.SYNC) }
         }
 
-        // Section Header
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.today_tasks), color = TextMain, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(stringResource(R.string.see_all), color = BrandBlue, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = stringResource(if (state.isOnline) R.string.home_api_live else R.string.home_offline),
+                color = if (state.isOnline) StatusGreen else StatusAmber,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
         }
 
-        // Task Cards with 4dp Left Accent Bar
         tasks.forEach { task ->
             Card(
                 onClick = { onNavigate(task.route) },

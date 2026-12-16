@@ -1,0 +1,298 @@
+package com.sinorus.tradelite.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.sinorus.tradelite.core.data.TradeRepository
+import com.sinorus.tradelite.core.database.SyncLogEntity
+import com.sinorus.tradelite.core.network.DashboardSummaryDto
+import com.sinorus.tradelite.core.network.DocumentDto
+import com.sinorus.tradelite.core.network.MessageThreadDto
+import com.sinorus.tradelite.core.network.OfferDto
+import com.sinorus.tradelite.core.network.OrderDto
+import com.sinorus.tradelite.core.network.PaymentDto
+import com.sinorus.tradelite.core.network.RequestDto
+import com.sinorus.tradelite.core.network.ShipmentDto
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class TradeUiState(
+    val isLoading: Boolean = false,
+    val isOnline: Boolean = true,
+    val bannerMessage: String? = null,
+    val errorMessage: String? = null,
+    val dashboard: DashboardSummaryDto = DashboardSummaryDto(),
+    val requests: List<RequestDto> = emptyList(),
+    val activeRequestId: Long? = null,
+    val offers: List<OfferDto> = emptyList(),
+    val selectedOffer: OfferDto? = null,
+    val pendingSignatureSha256: String? = null,
+    val lastSignatureSha256: String? = null,
+    val orders: List<OrderDto> = emptyList(),
+    val shipments: List<ShipmentDto> = emptyList(),
+    val documents: List<DocumentDto> = emptyList(),
+    val payments: List<PaymentDto> = emptyList(),
+    val threads: List<MessageThreadDto> = emptyList()
+)
+
+@HiltViewModel
+class TradeAppViewModel @Inject constructor(
+    private val repo: TradeRepository
+) : ViewModel() {
+
+    val sessionFlow = repo.sessionFlow
+    val baseUrlFlow = repo.baseUrlFlow
+    val syncQueueFlow: StateFlow<List<SyncLogEntity>> = repo.syncQueueFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _uiState = MutableStateFlow(TradeUiState())
+    val uiState: StateFlow<TradeUiState> = _uiState.asStateFlow()
+
+    init {
+        refreshAll()
+    }
+
+    fun clearBanner() {
+        _uiState.update { it.copy(bannerMessage = null, errorMessage = null) }
+    }
+
+    fun setBaseUrl(url: String) {
+        repo.setBaseUrl(url)
+        refreshAll()
+    }
+
+    fun logout() {
+        repo.logout()
+    }
+
+    fun refreshAll() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val dashRes = repo.fetchDashboard()
+            val reqRes = repo.fetchRequests()
+            val ordRes = repo.fetchOrders()
+            val shipRes = repo.fetchShipments()
+            val docRes = repo.fetchDocuments()
+            val payRes = repo.fetchPayments()
+            val thrRes = repo.fetchThreads()
+
+            val requests = reqRes.getOrDefault(_uiState.value.requests)
+            val openRfq = requests.firstOrNull { it.status != "confirmed" } ?: requests.firstOrNull()
+            val offers = if (openRfq != null) {
+                repo.compareOffers(openRfq.id).getOrDefault(_uiState.value.offers)
+            } else emptyList()
+
+            val anyOk = dashRes.isSuccess || ordRes.isSuccess || reqRes.isSuccess
+            val errMsg = if (!anyOk) dashRes.exceptionOrNull()?.message else null
+
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isOnline = anyOk,
+                    errorMessage = errMsg,
+                    dashboard = dashRes.getOrDefault(it.dashboard),
+                    requests = requests,
+                    activeRequestId = openRfq?.id,
+                    offers = offers,
+                    orders = ordRes.getOrDefault(it.orders),
+                    shipments = shipRes.getOrDefault(it.shipments),
+                    documents = docRes.getOrDefault(it.documents),
+                    payments = payRes.getOrDefault(it.payments),
+                    threads = thrRes.getOrDefault(it.threads)
+                )
+            }
+        }
+    }
+
+    fun createRequest(
+        title: String,
+        categoryCode: String,
+        qty: String,
+        unit: String,
+        targetPrice: String?,
+        currency: String,
+        incoterms: String,
+        deadline: String?,
+        onDone: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.createRequest(title, categoryCode, qty, unit, targetPrice, currency, incoterms, deadline)
+                .onSuccess { created ->
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "RFQ ${created.number} created on Django API") }
+                    refreshAll()
+                    onDone()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Saved to offline queue (${err.message})") }
+                    onDone()
+                }
+        }
+    }
+
+    fun selectOfferForSigning(offer: OfferDto) {
+        val sup = offer.supplierCompanyRu ?: offer.supplierCompanyCn ?: "Supplier-${offer.supplierCompany}"
+        val digest = repo.computeOrderSignatureSha256(offer.id, sup, offer.price, offer.currency)
+        _uiState.update {
+            it.copy(
+                selectedOffer = offer,
+                pendingSignatureSha256 = digest,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun confirmOffer(offerId: Long, signatureSha256: String, onOrderCreated: () -> Unit) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.confirmOffer(offerId, signatureSha256)
+                .onSuccess { order ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            lastSignatureSha256 = signatureSha256,
+                            bannerMessage = "Order ${order.number} signed (SHA-256 ${signatureSha256.take(12)})"
+                        )
+                    }
+                    refreshAll()
+                    onOrderCreated()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                }
+        }
+    }
+
+    fun completeStage(orderId: Long, orderNumber: String, stageCode: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.completeStage(orderId, orderNumber, stageCode)
+                .onSuccess {
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Stage $stageCode completed on server") }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Queued offline: ${err.message}") }
+                }
+        }
+    }
+
+    fun addTrackingEvent(shipmentId: Long, orderNumber: String, location: String, statusCode: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.addTrackingEvent(shipmentId, orderNumber, location, statusCode)
+                .onSuccess {
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Tracking event recorded") }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Queued offline: ${err.message}") }
+                }
+        }
+    }
+
+    fun recordBarcodeScan(barcode: String, onDone: () -> Unit) {
+        val orderNo = _uiState.value.orders.firstOrNull()?.number ?: "TR-2026-0418"
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            repo.recordBarcodeScan(barcode, orderNo)
+                .onSuccess { msg ->
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = msg) }
+                    refreshAll()
+                    onDone()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Queued offline: ${err.message}") }
+                    onDone()
+                }
+        }
+    }
+
+    fun uploadDocument(orderId: Long, orderNumber: String, typeId: Long, fileName: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            repo.uploadDocumentRecord(orderId, orderNumber, typeId, fileName)
+                .onSuccess {
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Document $fileName uploaded (SHA-256)") }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Queued offline: ${err.message}") }
+                }
+        }
+    }
+
+    fun confirmPayment(paymentId: Long, orderNumber: String, bankRef: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            repo.confirmPayment(paymentId, orderNumber, bankRef)
+                .onSuccess {
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Payment confirmed ($bankRef)") }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Queued offline: ${err.message}") }
+                }
+        }
+    }
+
+    fun sendMessage(threadId: Long, text: String, srcLang: String = "ru-RU", dstLang: String = "zh-CN") {
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            repo.sendMessage(threadId, text.trim(), srcLang, dstLang)
+                .onSuccess {
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Message sent & translated") }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Queued offline: ${err.message}") }
+                }
+        }
+    }
+
+    fun enqueueDemoOfflineOp() {
+        viewModelScope.launch {
+            val orderNo = _uiState.value.orders.firstOrNull()?.number ?: "TR-2026-0418"
+            repo.enqueueOffline(
+                entity = "order_stages",
+                orderNumber = orderNo,
+                operation = "update",
+                summary = "Checkpoint scan at Zabaikalsk (offline queue test)"
+            )
+            _uiState.update { it.copy(bannerMessage = "Added operation to Room sync_log") }
+        }
+    }
+
+    fun syncNow() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.syncPendingNow()
+                .onSuccess { count ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isOnline = true,
+                            bannerMessage = "Batch sync complete: $count applied"
+                        )
+                    }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isOnline = false,
+                            errorMessage = "Sync failed: ${err.message}"
+                        )
+                    }
+                }
+        }
+    }
+}

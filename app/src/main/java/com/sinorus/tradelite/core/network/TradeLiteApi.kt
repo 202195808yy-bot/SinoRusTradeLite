@@ -108,12 +108,37 @@ data class DashboardSummaryDto(
     @SerializedName("recent_events") val recentEvents: List<DealEventDto> = emptyList()
 )
 
+data class ProductDto(
+    val id: Long = 0,
+    val category: Long = 1,
+    @SerializedName("category_code") val categoryCode: String = "TEXTILE_RAW",
+    @SerializedName("title_ru") val titleRu: String = "",
+    @SerializedName("title_cn") val titleCn: String = "",
+    @SerializedName("hs_code") val hsCode: String = "",
+    val unit: String = "kg",
+    val moq: String = "100.000",
+    @SerializedName("photo_url") val photoUrl: String = ""
+)
+
+data class OfferCreateBody(
+    val request: Long,
+    val price: String,
+    val currency: String = "CNY",
+    val moq: String = "500.000",
+    @SerializedName("lead_days") val leadDays: Int = 14,
+    val incoterms: String = "CIF",
+    @SerializedName("valid_until") val validUntil: String = "2026-12-31",
+    val status: String = "sent"
+)
+
 data class RequestDto(
     val id: Long = 0,
     @SerializedName("client_uid") val clientUid: String? = null,
     val number: String = "",
     val buyer: Long = 1,
     val company: Long = 1,
+    @SerializedName("company_name_ru") val companyNameRu: String? = null,
+    @SerializedName("company_name_cn") val companyNameCn: String? = null,
     val title: String = "",
     @SerializedName("category_code") val categoryCode: String = "TEXTILE_RAW",
     val qty: String = "1.000",
@@ -123,6 +148,7 @@ data class RequestDto(
     val incoterms: String? = "CIF",
     val deadline: String? = null,
     val status: String = "open",
+    @SerializedName("created_at") val createdAt: String? = null,
     val version: Int = 1
 )
 
@@ -338,6 +364,9 @@ interface TradeLiteApi {
     @GET("api/v1/dashboard/")
     suspend fun getDashboard(): Response<DashboardSummaryDto>
 
+    @GET("api/v1/catalog/")
+    suspend fun listCatalog(): Response<PaginatedResponse<ProductDto>>
+
     @GET("api/v1/rfq/")
     suspend fun listRequests(): Response<PaginatedResponse<RequestDto>>
 
@@ -346,6 +375,9 @@ interface TradeLiteApi {
 
     @GET("api/v1/rfq/{id}/compare_offers/")
     suspend fun compareOffers(@Path("id") requestId: Long): Response<List<OfferDto>>
+
+    @POST("api/v1/offers/")
+    suspend fun createOffer(@Body body: OfferCreateBody): Response<OfferDto>
 
     @POST("api/v1/offers/{id}/confirm/")
     suspend fun confirmOffer(

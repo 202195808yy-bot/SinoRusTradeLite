@@ -1,6 +1,7 @@
 package com.sinorus.tradelite.ui.rfq
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +25,7 @@ import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
+import com.sinorus.tradelite.core.LocaleHelper
+import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardBorder
@@ -50,10 +55,14 @@ fun CreateRequestScreen(
     onBack: () -> Unit = {},
     onNext: () -> Unit
 ) {
+    val uiState by viewModel.uiState.collectAsState()
+    val currentLang by LocaleHelper.currentLang.collectAsState()
     val defaultName = stringResource(R.string.rfq_item_default)
     val defaultInco = stringResource(R.string.rfq_incoterms_default)
     var itemName by remember(defaultName) { mutableStateOf(defaultName) }
     var category by remember { mutableStateOf("TEXTILE_RAW") }
+    var unit by remember { mutableStateOf("kg") }
+    var selectedProductId by remember { mutableStateOf<Long?>(null) }
     var incoterms by remember(defaultInco) { mutableStateOf(defaultInco.take(8)) }
     var targetPrice by remember { mutableStateOf("75000.00") }
     var shipDate by remember { mutableStateOf("2026-12-30") }
@@ -79,6 +88,37 @@ fun CreateRequestScreen(
             Box(Modifier.weight(1f).height(4.dp).background(BrandBlue, RoundedCornerShape(2.dp)))
             Box(Modifier.weight(1f).height(4.dp).background(CardBorder, RoundedCornerShape(2.dp)))
             Box(Modifier.weight(1f).height(4.dp).background(CardBorder, RoundedCornerShape(2.dp)))
+        }
+
+        if (uiState.catalog.isNotEmpty()) {
+            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.rfq_catalog_pick_title),
+                        color = BrandBlue,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        uiState.catalog.forEach { prod ->
+                            val label = pickByLang(currentLang, prod.titleCn, prod.titleRu, prod.titleRu)
+                            FilterChip(
+                                selected = selectedProductId == prod.id,
+                                onClick = {
+                                    selectedProductId = prod.id
+                                    itemName = label
+                                    category = prod.categoryCode.ifBlank { "TEXTILE_RAW" }
+                                    unit = prod.unit.ifBlank { "kg" }
+                                },
+                                label = { Text("$label (${prod.hsCode})", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
@@ -109,7 +149,7 @@ fun CreateRequestScreen(
                     title = itemName,
                     categoryCode = category.ifBlank { "TEXTILE_RAW" },
                     qty = "${range.endInclusive.toInt()}.000",
-                    unit = "kg",
+                    unit = unit,
                     targetPrice = targetPrice.ifBlank { null },
                     currency = "CNY",
                     incoterms = incoterms.ifBlank { "CIF" },

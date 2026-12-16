@@ -11,6 +11,7 @@ import com.sinorus.tradelite.core.network.OfferDto
 import com.sinorus.tradelite.core.network.OrderDto
 import com.sinorus.tradelite.core.network.OrganizationDto
 import com.sinorus.tradelite.core.network.PaymentDto
+import com.sinorus.tradelite.core.network.ProductDto
 import com.sinorus.tradelite.core.network.RequestDto
 import com.sinorus.tradelite.core.network.ShipmentDto
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,6 +30,7 @@ data class TradeUiState(
     val bannerMessage: String? = null,
     val errorMessage: String? = null,
     val dashboard: DashboardSummaryDto = DashboardSummaryDto(),
+    val catalog: List<ProductDto> = emptyList(),
     val requests: List<RequestDto> = emptyList(),
     val activeRequestId: Long? = null,
     val offers: List<OfferDto> = emptyList(),
@@ -78,6 +80,7 @@ class TradeAppViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val dashRes = repo.fetchDashboard()
+            val catRes = repo.fetchCatalog()
             val reqRes = repo.fetchRequests()
             val ordRes = repo.fetchOrders()
             val shipRes = repo.fetchShipments()
@@ -102,6 +105,7 @@ class TradeAppViewModel @Inject constructor(
                     isOnline = anyOk,
                     errorMessage = errMsg,
                     dashboard = dashRes.getOrDefault(it.dashboard),
+                    catalog = catRes.getOrDefault(it.catalog),
                     requests = requests,
                     activeRequestId = openRfq?.id,
                     offers = offers,
@@ -113,6 +117,49 @@ class TradeAppViewModel @Inject constructor(
                     organizations = orgData?.organizations ?: it.organizations,
                     permissions = orgData?.permissions ?: it.permissions
                 )
+            }
+        }
+    }
+
+    fun selectRequest(requestId: Long) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(activeRequestId = requestId, isLoading = true, errorMessage = null) }
+            val offers = repo.compareOffers(requestId).getOrDefault(emptyList())
+            _uiState.update { it.copy(isLoading = false, offers = offers, activeRequestId = requestId) }
+        }
+    }
+
+    fun submitOffer(
+        requestId: Long,
+        price: String,
+        moq: String,
+        leadDays: Int,
+        incoterms: String,
+        validUntil: String
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val res = repo.createOffer(
+                requestId = requestId,
+                price = price,
+                currency = "CNY",
+                moq = moq,
+                leadDays = leadDays,
+                incoterms = incoterms,
+                validUntil = validUntil
+            )
+            res.onSuccess {
+                val offers = repo.compareOffers(requestId).getOrDefault(_uiState.value.offers)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        offers = offers,
+                        bannerMessage = "Offer submitted / 报价单已提交 (${it.activeRequestId ?: requestId})"
+                    )
+                }
+                refreshAll()
+            }.onFailure { err ->
+                _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
             }
         }
     }

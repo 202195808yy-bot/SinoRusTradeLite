@@ -217,4 +217,14 @@
     <string name="home_event_feed_title">交易事件动态流</string>
     <string name="home_event_actor">操作人：%1$s</string>
     <string name="home_event_empty">暂无订单变更动态。</string>
+    <string name="rfq_catalog_pick_title">从商品目录快选模板 (FR-013)</string>
+    <string name="rfq_filter_placeholder">搜索询价单号、对手方或日期…</string>
+    <string name="rfq_sort_price">按价格升序</string>
+    <string name="rfq_sort_lead">按交期升序</string>
+    <string name="offer_submit_title">供应商提交报价单 (UC-02)</string>
+    <string name="offer_price_label">报价金额 (CNY)</string>
+    <string name="offer_moq_label">最小起订量 (MOQ)</string>
+    <string name="offer_lead_days_label">交货期（天）</string>
+    <string name="offer_valid_until_label">报价有效期</string>
+    <string name="offer_submit_btn">提交报价单</string>
 </resources>

@@ -217,4 +217,14 @@
     <string name="home_event_feed_title">Лента событий сделок</string>
     <string name="home_event_actor">Исполнитель: %1$s</string>
     <string name="home_event_empty">Событий по заказам пока нет.</string>
+    <string name="rfq_catalog_pick_title">Выбор товара из каталога (FR-013)</string>
+    <string name="rfq_filter_placeholder">Поиск по номеру, контрагенту, дате…</string>
+    <string name="rfq_sort_price">По цене</string>
+    <string name="rfq_sort_lead">По сроку</string>
+    <string name="offer_submit_title">Подача оферты поставщиком (UC-02)</string>
+    <string name="offer_price_label">Цена оферты (CNY)</string>
+    <string name="offer_moq_label">Мин. партия (MOQ)</string>
+    <string name="offer_lead_days_label">Срок поставки (дн.)</string>
+    <string name="offer_valid_until_label">Действует до</string>
+    <string name="offer_submit_btn">Отправить оферту</string>
 </resources>

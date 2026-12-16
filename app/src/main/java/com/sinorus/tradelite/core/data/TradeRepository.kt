@@ -23,6 +23,7 @@ import com.sinorus.tradelite.core.network.MessageCreateBody
 import com.sinorus.tradelite.core.network.MessageDto
 import com.sinorus.tradelite.core.network.MessageThreadDto
 import com.sinorus.tradelite.core.network.OfferConfirmBody
+import com.sinorus.tradelite.core.network.OfferCreateBody
 import com.sinorus.tradelite.core.network.OfferDto
 import com.sinorus.tradelite.core.network.OrderDto
 import com.sinorus.tradelite.core.network.OrderStageDto
@@ -31,6 +32,7 @@ import com.sinorus.tradelite.core.network.OrganizationListResponseDto
 import com.sinorus.tradelite.core.network.SwitchOrganizationRequestDto
 import com.sinorus.tradelite.core.network.PaymentConfirmBody
 import com.sinorus.tradelite.core.network.PaymentDto
+import com.sinorus.tradelite.core.network.ProductDto
 import com.sinorus.tradelite.core.network.RequestCreateBody
 import com.sinorus.tradelite.core.network.RequestDto
 import com.sinorus.tradelite.core.network.ShipmentDto
@@ -167,6 +169,40 @@ class TradeRepository @Inject constructor(
             )
         })
         list
+    }
+
+    suspend fun fetchCatalog(): Result<List<ProductDto>> = try {
+        val res = api.listCatalog()
+        if (res.isSuccessful && res.body() != null) Result.success(res.body()!!.results)
+        else Result.failure(IllegalStateException("HTTP ${res.code()}"))
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun createOffer(
+        requestId: Long,
+        price: String,
+        currency: String,
+        moq: String,
+        leadDays: Int,
+        incoterms: String,
+        validUntil: String
+    ): Result<OfferDto> = try {
+        val res = api.createOffer(
+            OfferCreateBody(
+                request = requestId,
+                price = price,
+                currency = currency,
+                moq = moq,
+                leadDays = leadDays,
+                incoterms = incoterms,
+                validUntil = validUntil
+            )
+        )
+        if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+        else Result.failure(IllegalStateException(extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()}")))
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     suspend fun createRequest(

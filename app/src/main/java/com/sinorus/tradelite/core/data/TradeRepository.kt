@@ -14,6 +14,11 @@ import com.sinorus.tradelite.core.network.DashboardSummaryDto
 import com.sinorus.tradelite.core.network.DocumentCreateBody
 import com.sinorus.tradelite.core.network.DocumentDto
 import com.sinorus.tradelite.core.network.LoginRequestDto
+import com.sinorus.tradelite.core.network.LoginResponseDto
+import com.sinorus.tradelite.core.network.OtpRequestDto
+import com.sinorus.tradelite.core.network.OtpRequestResponseDto
+import com.sinorus.tradelite.core.network.OtpVerifyDto
+import org.json.JSONObject
 import com.sinorus.tradelite.core.network.MessageCreateBody
 import com.sinorus.tradelite.core.network.MessageDto
 import com.sinorus.tradelite.core.network.MessageThreadDto
@@ -21,6 +26,9 @@ import com.sinorus.tradelite.core.network.OfferConfirmBody
 import com.sinorus.tradelite.core.network.OfferDto
 import com.sinorus.tradelite.core.network.OrderDto
 import com.sinorus.tradelite.core.network.OrderStageDto
+import com.sinorus.tradelite.core.network.OrganizationDto
+import com.sinorus.tradelite.core.network.OrganizationListResponseDto
+import com.sinorus.tradelite.core.network.SwitchOrganizationRequestDto
 import com.sinorus.tradelite.core.network.PaymentConfirmBody
 import com.sinorus.tradelite.core.network.PaymentDto
 import com.sinorus.tradelite.core.network.RequestCreateBody
@@ -61,17 +69,19 @@ class TradeRepository @Inject constructor(
         "${body.service} v${body.version} (${body.status})"
     }
 
-    suspend fun login(login: String, password: String): Result<UserSession> = runCatching {
-        val res = api.login(LoginRequestDto(login.trim(), password))
-        if (!res.isSuccessful) {
-            error("HTTP ${res.code()}: ${res.errorBody()?.string()?.take(120) ?: "Auth failed"}")
-        }
-        val body = res.body() ?: error("Empty login payload")
+    private fun extractErrorDetail(raw: String?, fallback: String): String {
+        if (raw.isNullOrBlank()) return fallback
+        return runCatching {
+            JSONObject(raw).optString("detail").takeIf { it.isNotBlank() } ?: raw.take(180)
+        }.getOrDefault(raw.take(180))
+    }
+
+    private fun saveLoginSession(loginInput: String, body: LoginResponseDto): UserSession {
         val p = body.profile
         val userSession = UserSession(
             userId = p.id,
-            login = p.username ?: p.login ?: login.trim(),
-            fullName = p.fullName.ifBlank { p.username ?: login.trim() },
+            login = p.username ?: p.login ?: loginInput.trim(),
+            fullName = p.fullName.ifBlank { p.username ?: loginInput.trim() },
             roleCode = p.roleCode,
             companyId = p.company ?: 1L,
             companyName = p.companyNameRu?.takeIf { it.isNotBlank() } ?: p.companyNameCn?.takeIf { it.isNotBlank() } ?: "SinoRus TradeLite",
@@ -79,7 +89,53 @@ class TradeRepository @Inject constructor(
             refreshToken = body.refresh
         )
         sessionManager.saveSession(userSession)
-        userSession
+        return userSession
+    }
+
+    suspend fun login(login: String, password: String): Result<UserSession> = runCatching {
+        val res = api.login(LoginRequestDto(login.trim(), password))
+        if (!res.isSuccessful) {
+            val detail = extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()} Auth failed")
+            error(detail)
+        }
+        val body = res.body() ?: error("Empty login payload")
+        saveLoginSession(login, body)
+    }
+
+    suspend fun requestOtp(login: String): Result<OtpRequestResponseDto> = runCatching {
+        val res = api.requestOtp(OtpRequestDto(login.trim()))
+        if (!res.isSuccessful) {
+            val detail = extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()} OTP request failed")
+            error(detail)
+        }
+        res.body() ?: error("Empty OTP payload")
+    }
+
+    suspend fun verifyOtp(login: String, otpCode: String): Result<UserSession> = runCatching {
+        val res = api.verifyOtp(OtpVerifyDto(login.trim(), otpCode.trim()))
+        if (!res.isSuccessful) {
+            val detail = extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()} OTP verify failed")
+            error(detail)
+        }
+        val body = res.body() ?: error("Empty OTP login payload")
+        saveLoginSession(login, body)
+    }
+
+    suspend fun fetchOrganizations(): Result<OrganizationListResponseDto> = runCatching {
+        val res = api.listOrganizations()
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        res.body() ?: OrganizationListResponseDto()
+    }
+
+    suspend fun switchOrganization(companyId: Long): Result<Pair<UserSession, String>> = runCatching {
+        val res = api.switchOrganization(SwitchOrganizationRequestDto(companyId))
+        if (!res.isSuccessful) {
+            val detail = extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()} Switch organization failed")
+            error(detail)
+        }
+        val body = res.body() ?: error("Empty switch payload")
+        val updated = saveLoginSession(body.profile.username ?: "", body)
+        updated to (body.detail ?: "Organization switched")
     }
 
     suspend fun fetchDashboard(): Result<DashboardSummaryDto> = runCatching {

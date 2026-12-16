@@ -15,6 +15,8 @@ data class AuthUiState(
     val isLoading: Boolean = false,
     val error: String? = null,
     val healthStatus: String? = null,
+    val otpInfo: String? = null,
+    val demoOtp: String? = null,
     val isLoggedIn: Boolean = false
 )
 
@@ -34,6 +36,10 @@ class AuthViewModel @Inject constructor(
         _uiState.update { it.copy(healthStatus = null, error = null) }
     }
 
+    fun clearFeedback() {
+        _uiState.update { it.copy(error = null, otpInfo = null) }
+    }
+
     fun checkServerHealth() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
@@ -45,7 +51,7 @@ class AuthViewModel @Inject constructor(
 
     fun login(login: String, password: String, onSuccess: () -> Unit) {
         if (login.isBlank() || password.isBlank()) {
-            _uiState.update { it.copy(error = "Enter login and password") }
+            _uiState.update { it.copy(error = "Enter login/email and password") }
             return
         }
         viewModelScope.launch {
@@ -59,9 +65,50 @@ class AuthViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            error = "Login failed (${err.message}). Check Django server URL."
+                            error = err.message ?: "Login failed"
                         )
                     }
+                }
+        }
+    }
+
+    fun requestOtp(login: String, onDemoOtp: (String) -> Unit = {}) {
+        if (login.isBlank()) {
+            _uiState.update { it.copy(error = "Enter login or work email first") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, error = null, otpInfo = null) }
+            repo.requestOtp(login)
+                .onSuccess { resp ->
+                    val demo = resp.demoOtp
+                    if (!demo.isNullOrBlank()) onDemoOtp(demo)
+                    val infoText = buildString {
+                        append(resp.detail)
+                        if (!demo.isNullOrBlank()) append(" [Demo: $demo]")
+                    }
+                    _uiState.update { it.copy(isLoading = false, otpInfo = infoText, demoOtp = demo) }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, error = err.message ?: "OTP request failed") }
+                }
+        }
+    }
+
+    fun verifyOtp(login: String, otpCode: String, onSuccess: () -> Unit) {
+        if (login.isBlank() || otpCode.isBlank()) {
+            _uiState.update { it.copy(error = "Enter login/email and 6-digit OTP code") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, error = null) }
+            repo.verifyOtp(login, otpCode)
+                .onSuccess {
+                    _uiState.update { it.copy(isLoading = false, isLoggedIn = true) }
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, error = err.message ?: "OTP verify failed") }
                 }
         }
     }

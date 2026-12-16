@@ -26,6 +26,22 @@ data class LoginRequestDto(
     val password: String
 )
 
+data class OtpRequestDto(
+    val username: String
+)
+
+data class OtpRequestResponseDto(
+    val detail: String = "",
+    @SerializedName("expires_in") val expiresIn: Int = 300,
+    val target: String = "",
+    @SerializedName("demo_otp") val demoOtp: String? = null
+)
+
+data class OtpVerifyDto(
+    val username: String,
+    @SerializedName("otp_code") val otpCode: String
+)
+
 data class UserProfileDto(
     val id: Long,
     val username: String? = null,
@@ -39,10 +55,35 @@ data class UserProfileDto(
     val locale: String? = null
 )
 
+data class OrganizationDto(
+    @SerializedName("company_id") val companyId: Long,
+    @SerializedName("name_ru") val nameRu: String = "",
+    @SerializedName("name_cn") val nameCn: String = "",
+    val country: String = "RU",
+    @SerializedName("role_code") val roleCode: String = "buyer",
+    @SerializedName("role_name_ru") val roleNameRu: String = "",
+    @SerializedName("role_name_cn") val roleNameCn: String = "",
+    @SerializedName("is_active") val isActive: Boolean = false,
+    @SerializedName("is_primary") val isPrimary: Boolean = false,
+    val permissions: List<String> = emptyList()
+)
+
+data class OrganizationListResponseDto(
+    @SerializedName("active_company_id") val activeCompanyId: Long? = null,
+    @SerializedName("active_role") val activeRole: String = "",
+    val permissions: List<String> = emptyList(),
+    val organizations: List<OrganizationDto> = emptyList()
+)
+
+data class SwitchOrganizationRequestDto(
+    @SerializedName("company_id") val companyId: Long
+)
+
 data class LoginResponseDto(
     val access: String,
     val refresh: String,
-    val profile: UserProfileDto
+    val profile: UserProfileDto,
+    val detail: String? = null
 )
 
 data class DashboardSummaryDto(
@@ -266,6 +307,18 @@ interface TradeLiteApi {
 
     @POST("api/v1/auth/login/")
     suspend fun login(@Body request: LoginRequestDto): Response<LoginResponseDto>
+
+    @POST("api/v1/auth/otp/request/")
+    suspend fun requestOtp(@Body request: OtpRequestDto): Response<OtpRequestResponseDto>
+
+    @POST("api/v1/auth/otp/verify/")
+    suspend fun verifyOtp(@Body request: OtpVerifyDto): Response<LoginResponseDto>
+
+    @GET("api/v1/organizations/")
+    suspend fun listOrganizations(): Response<OrganizationListResponseDto>
+
+    @POST("api/v1/organizations/switch/")
+    suspend fun switchOrganization(@Body request: SwitchOrganizationRequestDto): Response<LoginResponseDto>
 
     @GET("api/v1/dashboard/")
     suspend fun getDashboard(): Response<DashboardSummaryDto>

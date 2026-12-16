@@ -9,6 +9,7 @@ import com.sinorus.tradelite.core.network.DocumentDto
 import com.sinorus.tradelite.core.network.MessageThreadDto
 import com.sinorus.tradelite.core.network.OfferDto
 import com.sinorus.tradelite.core.network.OrderDto
+import com.sinorus.tradelite.core.network.OrganizationDto
 import com.sinorus.tradelite.core.network.PaymentDto
 import com.sinorus.tradelite.core.network.RequestDto
 import com.sinorus.tradelite.core.network.ShipmentDto
@@ -38,7 +39,9 @@ data class TradeUiState(
     val shipments: List<ShipmentDto> = emptyList(),
     val documents: List<DocumentDto> = emptyList(),
     val payments: List<PaymentDto> = emptyList(),
-    val threads: List<MessageThreadDto> = emptyList()
+    val threads: List<MessageThreadDto> = emptyList(),
+    val organizations: List<OrganizationDto> = emptyList(),
+    val permissions: List<String> = emptyList()
 )
 
 @HiltViewModel
@@ -81,6 +84,7 @@ class TradeAppViewModel @Inject constructor(
             val docRes = repo.fetchDocuments()
             val payRes = repo.fetchPayments()
             val thrRes = repo.fetchThreads()
+            val orgRes = repo.fetchOrganizations()
 
             val requests = reqRes.getOrDefault(_uiState.value.requests)
             val openRfq = requests.firstOrNull { it.status != "confirmed" } ?: requests.firstOrNull()
@@ -90,6 +94,7 @@ class TradeAppViewModel @Inject constructor(
 
             val anyOk = dashRes.isSuccess || ordRes.isSuccess || reqRes.isSuccess
             val errMsg = if (!anyOk) dashRes.exceptionOrNull()?.message else null
+            val orgData = orgRes.getOrNull()
 
             _uiState.update {
                 it.copy(
@@ -104,9 +109,25 @@ class TradeAppViewModel @Inject constructor(
                     shipments = shipRes.getOrDefault(it.shipments),
                     documents = docRes.getOrDefault(it.documents),
                     payments = payRes.getOrDefault(it.payments),
-                    threads = thrRes.getOrDefault(it.threads)
+                    threads = thrRes.getOrDefault(it.threads),
+                    organizations = orgData?.organizations ?: it.organizations,
+                    permissions = orgData?.permissions ?: it.permissions
                 )
             }
+        }
+    }
+
+    fun switchOrganization(companyId: Long) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, bannerMessage = null) }
+            repo.switchOrganization(companyId)
+                .onSuccess { (_, detail) ->
+                    _uiState.update { it.copy(bannerMessage = detail) }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message ?: "Switch organization failed") }
+                }
         }
     }
 

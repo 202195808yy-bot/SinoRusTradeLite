@@ -201,4 +201,13 @@
     <string name="sync_status_uid">Status: %1$s · UID: %2$s</string>
     <string name="settings_server_title">Django Backend Server URL</string>
     <string name="settings_save_reconnect">Save &amp; Reconnect</string>
+    <string name="login_tab_password">Password</string>
+    <string name="login_tab_otp">One-Time Code</string>
+    <string name="login_otp_label">6-digit one-time code (5 min TTL)</string>
+    <string name="login_send_otp">Send OTP</string>
+    <string name="login_otp_button">Sign in with OTP</string>
+    <string name="login_attempt_hint">Security: login/work email, max 5 attempts</string>
+    <string name="org_switch_title">Switch Organization (Sync Data &amp; Permissions)</string>
+    <string name="org_active_permissions">Active Permissions</string>
+    <string name="org_current_badge">Active</string>
 </resources>

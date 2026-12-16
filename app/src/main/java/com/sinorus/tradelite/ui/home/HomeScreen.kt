@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.PriorityHigh
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -191,6 +192,32 @@ fun HomeScreen(
                     bg = BrandBlueSoft,
                     fg = BrandBlue
                 )
+            }
+        }
+
+        if (state.organizations.size > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                state.organizations.forEach { org ->
+                    val orgTitle = pickByLang(currentLang, org.nameCn, org.nameRu, org.nameRu)
+                    val roleLabel = localizedRole(org.roleCode)
+                    FilterChip(
+                        selected = org.isActive,
+                        onClick = {
+                            if (!org.isActive) {
+                                viewModel.switchOrganization(org.companyId)
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = "$orgTitle · $roleLabel",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    )
+                }
             }
         }
 

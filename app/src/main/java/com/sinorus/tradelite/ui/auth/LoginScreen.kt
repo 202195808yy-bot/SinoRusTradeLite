@@ -88,6 +88,8 @@ fun LoginScreen(
 
     var email by remember { mutableStateOf("buyer_ivan") }
     var password by remember { mutableStateOf("TradeLite2026!") }
+    var otpCode by remember { mutableStateOf("") }
+    var useOtpMode by remember { mutableStateOf(false) }
     var serverUrl by remember(savedBaseUrl) { mutableStateOf(savedBaseUrl) }
 
     Column(
@@ -175,6 +177,29 @@ fun LoginScreen(
         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.login_card_title), color = TextMain, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+
+                // Password / One-Time Code (OTP) mode switcher
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !useOtpMode,
+                        onClick = {
+                            useOtpMode = false
+                            viewModel.clearFeedback()
+                        },
+                        label = { Text(stringResource(R.string.login_tab_password), style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = useOtpMode,
+                        onClick = {
+                            useOtpMode = true
+                            viewModel.clearFeedback()
+                        },
+                        label = { Text(stringResource(R.string.login_tab_otp), style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
@@ -182,13 +207,45 @@ fun LoginScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text(stringResource(R.string.login_password_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+
+                if (!useOtpMode) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text(stringResource(R.string.login_password_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = otpCode,
+                            onValueChange = { if (it.length <= 6) otpCode = it.filter(Char::isDigit) },
+                            label = { Text(stringResource(R.string.login_otp_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.updateBaseUrl(serverUrl)
+                                viewModel.requestOtp(email) { demo -> otpCode = demo }
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(stringResource(R.string.login_send_otp), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.login_attempt_hint),
+                    color = TextMuted,
+                    style = MaterialTheme.typography.labelSmall
                 )
 
                 // Django Server URL configuration for Emulator (10.0.2.2) or LAN IP
@@ -227,6 +284,11 @@ fun LoginScreen(
                 uiState.healthStatus?.let { ok ->
                     PillBadge(ok, StatusGreenSoft, StatusGreen)
                 }
+                uiState.otpInfo?.let { info ->
+                    Surface(shape = RoundedCornerShape(10.dp), color = StatusGreenSoft, modifier = Modifier.fillMaxWidth()) {
+                        Text(info, color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                    }
+                }
                 uiState.error?.let { err ->
                     Surface(shape = RoundedCornerShape(10.dp), color = StatusRedSoft, modifier = Modifier.fillMaxWidth()) {
                         Text(err, color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
@@ -234,10 +296,18 @@ fun LoginScreen(
                 }
 
                 PrimaryBottomButton(
-                    text = if (uiState.isLoading) stringResource(R.string.connecting_label) else stringResource(R.string.login_button),
+                    text = when {
+                        uiState.isLoading -> stringResource(R.string.connecting_label)
+                        useOtpMode -> stringResource(R.string.login_otp_button)
+                        else -> stringResource(R.string.login_button)
+                    },
                     onClick = {
                         viewModel.updateBaseUrl(serverUrl)
-                        viewModel.login(email, password, onLoginSuccess)
+                        if (useOtpMode) {
+                            viewModel.verifyOtp(email, otpCode, onLoginSuccess)
+                        } else {
+                            viewModel.login(email, password, onLoginSuccess)
+                        }
                     }
                 )
             }

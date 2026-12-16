@@ -201,4 +201,13 @@
     <string name="sync_status_uid">Статус: %1$s · UID: %2$s</string>
     <string name="settings_server_title">Адрес сервера Django API</string>
     <string name="settings_save_reconnect">Сохранить и переподключить</string>
+    <string name="login_tab_password">По паролю</string>
+    <string name="login_tab_otp">Одноразовый код</string>
+    <string name="login_otp_label">6-значный одноразовый код (5 мин)</string>
+    <string name="login_send_otp">Получить код</string>
+    <string name="login_otp_button">Войти по коду</string>
+    <string name="login_attempt_hint">Безопасность: вход по логину/email, макс. 5 попыток</string>
+    <string name="org_switch_title">Переключение организации (права и данные)</string>
+    <string name="org_active_permissions">Текущие права доступа</string>
+    <string name="org_current_badge">Активна</string>
 </resources>

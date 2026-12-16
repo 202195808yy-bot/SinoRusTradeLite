@@ -228,4 +228,24 @@
     <string name="offer_lead_days_label">Срок поставки (дн.)</string>
     <string name="offer_valid_until_label">Действует до</string>
     <string name="offer_submit_btn">Отправить оферту</string>
+    <string name="order_filter_placeholder">Поиск по номеру, контрагенту, дате…</string>
+    <string name="order_tab_stages">Этапы</string>
+    <string name="order_tab_shipments">Партии</string>
+    <string name="order_tab_docs">Документы</string>
+    <string name="order_tab_incidents">Инциденты</string>
+    <string name="order_tab_chat">Чат</string>
+    <string name="stage_dialog_title">Отметка выполнения этапа (FR-018)</string>
+    <string name="stage_date_label">Дата факта (YYYY-MM-DD)</string>
+    <string name="stage_note_label">Комментарий</string>
+    <string name="stage_photo_label">Ссылка на фото-подтверждение</string>
+    <string name="shipment_form_title">Подтвердить отгрузку партии (UC-06)</string>
+    <string name="shipment_qty_label">Отгружаемое количество</string>
+    <string name="shipment_date_label">Дата отгрузки (YYYY-MM-DD)</string>
+    <string name="shipment_vehicle_label">ТС / трек-номер</string>
+    <string name="shipment_doc_ref_label">Транспортный документ (CMR)</string>
+    <string name="shipment_submit_btn">Подтвердить отгрузку</string>
+    <string name="incident_form_title">Регистрация инцидента (FR-020)</string>
+    <string name="incident_desc_label">Описание инцидента</string>
+    <string name="incident_item_label">Затронутая позиция товара</string>
+    <string name="incident_submit_btn">Зарегистрировать и уведомить</string>
 </resources>

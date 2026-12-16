@@ -435,7 +435,10 @@ fun HomeScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onNavigate(Routes.ORDER_DETAIL) },
+                                .clickable {
+                                    viewModel.selectOrder(ev.orderId)
+                                    onNavigate(Routes.ORDER_DETAIL)
+                                },
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Row(

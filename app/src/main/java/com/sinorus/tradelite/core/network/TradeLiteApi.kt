@@ -198,6 +198,12 @@ data class OrderStageDto(
     val version: Int = 1
 )
 
+data class StageCompleteBody(
+    @SerializedName("actual_date") val actualDate: String? = null,
+    val note: String = "",
+    @SerializedName("photo_url") val photoUrl: String = ""
+)
+
 data class OrderDto(
     val id: Long,
     val number: String,
@@ -206,12 +212,45 @@ data class OrderDto(
     @SerializedName("supplier_company_ru") val supplierCompanyRu: String? = null,
     @SerializedName("supplier_company_cn") val supplierCompanyCn: String? = null,
     @SerializedName("buyer_company_ru") val buyerCompanyRu: String? = null,
+    @SerializedName("buyer_company_cn") val buyerCompanyCn: String? = null,
     @SerializedName("request_title") val requestTitle: String? = null,
+    @SerializedName("request_qty") val requestQty: String? = null,
+    @SerializedName("request_unit") val requestUnit: String? = null,
     @SerializedName("total_amount") val totalAmount: String,
     val currency: String,
     val status: String,
+    @SerializedName("created_at") val createdAt: String? = null,
     val version: Int = 1,
     val stages: List<OrderStageDto> = emptyList()
+)
+
+data class ShipmentCreateBody(
+    val order: Long,
+    @SerializedName("vehicle_no") val vehicleNo: String = "",
+    @SerializedName("tracking_no") val trackingNo: String? = null,
+    @SerializedName("departure_at") val departureAt: String? = null,
+    @SerializedName("shipped_qty") val shippedQty: String = "",
+    @SerializedName("doc_ref") val docRef: String = ""
+)
+
+data class IncidentDto(
+    val id: Long = 0,
+    val order: Long,
+    @SerializedName("order_number") val orderNumber: String? = null,
+    @SerializedName("reporter_name") val reporterName: String? = null,
+    @SerializedName("incident_type") val incidentType: String = "delay",
+    val description: String = "",
+    @SerializedName("photo_url") val photoUrl: String = "",
+    val status: String = "open",
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
+data class IncidentCreateBody(
+    val order: Long,
+    @SerializedName("incident_type") val incidentType: String,
+    val description: String,
+    @SerializedName("photo_url") val photoUrl: String = "",
+    @SerializedName("affected_item") val affectedItem: String = ""
 )
 
 data class TrackingEventDto(
@@ -397,11 +436,21 @@ interface TradeLiteApi {
     @POST("api/v1/orders/{id}/stages/{stageCode}/complete/")
     suspend fun completeStage(
         @Path("id") orderId: Long,
-        @Path("stageCode") stageCode: String
+        @Path("stageCode") stageCode: String,
+        @Body body: StageCompleteBody = StageCompleteBody()
     ): Response<OrderStageDto>
+
+    @GET("api/v1/incidents/")
+    suspend fun listIncidents(@Query("order") orderId: Long? = null): Response<PaginatedResponse<IncidentDto>>
+
+    @POST("api/v1/incidents/")
+    suspend fun createIncident(@Body body: IncidentCreateBody): Response<IncidentDto>
 
     @GET("api/v1/shipments/")
     suspend fun listShipments(@Query("order") orderId: Long? = null): Response<PaginatedResponse<ShipmentDto>>
+
+    @POST("api/v1/shipments/")
+    suspend fun createShipment(@Body body: ShipmentCreateBody): Response<ShipmentDto>
 
     @POST("api/v1/shipments/{id}/add_event/")
     suspend fun addTrackingEvent(

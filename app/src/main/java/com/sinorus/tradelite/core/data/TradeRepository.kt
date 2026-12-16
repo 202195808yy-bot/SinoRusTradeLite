@@ -13,6 +13,8 @@ import com.sinorus.tradelite.core.database.TradeDao
 import com.sinorus.tradelite.core.network.DashboardSummaryDto
 import com.sinorus.tradelite.core.network.DocumentCreateBody
 import com.sinorus.tradelite.core.network.DocumentDto
+import com.sinorus.tradelite.core.network.IncidentCreateBody
+import com.sinorus.tradelite.core.network.IncidentDto
 import com.sinorus.tradelite.core.network.LoginRequestDto
 import com.sinorus.tradelite.core.network.LoginResponseDto
 import com.sinorus.tradelite.core.network.OtpRequestDto
@@ -35,6 +37,8 @@ import com.sinorus.tradelite.core.network.PaymentDto
 import com.sinorus.tradelite.core.network.ProductDto
 import com.sinorus.tradelite.core.network.RequestCreateBody
 import com.sinorus.tradelite.core.network.RequestDto
+import com.sinorus.tradelite.core.network.ShipmentCreateBody
+import com.sinorus.tradelite.core.network.StageCompleteBody
 import com.sinorus.tradelite.core.network.ShipmentDto
 import com.sinorus.tradelite.core.network.SyncBatchRequestDto
 import com.sinorus.tradelite.core.network.SyncOpDto
@@ -344,21 +348,86 @@ class TradeRepository @Inject constructor(
         list
     }
 
-    suspend fun completeStage(orderId: Long, orderNumber: String, stageCode: String): Result<OrderStageDto> {
+    suspend fun completeStage(
+        orderId: Long,
+        orderNumber: String,
+        stageCode: String,
+        actualDate: String? = null,
+        note: String = "",
+        photoUrl: String = ""
+    ): Result<OrderStageDto> {
         return try {
-            val res = api.completeStage(orderId, stageCode)
+            val res = api.completeStage(orderId, stageCode, StageCompleteBody(actualDate, note, photoUrl))
             if (res.isSuccessful && res.body() != null) {
                 val dto = res.body()!!
                 tradeDao.completeStage(dto.id, dto.actualDate ?: Instant.now().toString().take(10))
                 Result.success(dto)
             } else {
-                enqueueOffline("order_stages", orderNumber, "update", "Complete stage $stageCode")
-                Result.failure(IllegalStateException("HTTP ${res.code()} — queued offline"))
+                val errDetail = extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()}")
+                if (res.code() in 400..499) {
+                    Result.failure(IllegalStateException(errDetail))
+                } else {
+                    enqueueOffline("order_stages", orderNumber, "update", "Complete stage $stageCode")
+                    Result.failure(IllegalStateException("$errDetail — queued offline"))
+                }
             }
         } catch (e: Exception) {
             enqueueOffline("order_stages", orderNumber, "update", "Complete stage $stageCode")
             Result.failure(e)
         }
+    }
+
+    suspend fun createShipment(
+        orderId: Long,
+        vehicleNo: String,
+        trackingNo: String?,
+        departureDate: String?,
+        shippedQty: String,
+        docRef: String
+    ): Result<ShipmentDto> = try {
+        val depIso = if (!departureDate.isNullOrBlank()) "${departureDate.trim()}T09:00:00Z" else null
+        val res = api.createShipment(
+            ShipmentCreateBody(
+                order = orderId,
+                vehicleNo = vehicleNo,
+                trackingNo = trackingNo?.ifBlank { null },
+                departureAt = depIso,
+                shippedQty = shippedQty,
+                docRef = docRef
+            )
+        )
+        if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+        else Result.failure(IllegalStateException(extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()}")))
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun fetchIncidents(orderId: Long? = null): Result<List<IncidentDto>> = runCatching {
+        val res = api.listIncidents(orderId)
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        res.body()?.results.orEmpty()
+    }
+
+    suspend fun createIncident(
+        orderId: Long,
+        incidentType: String,
+        description: String,
+        photoUrl: String,
+        affectedItem: String
+    ): Result<IncidentDto> = try {
+        val res = api.createIncident(
+            IncidentCreateBody(
+                order = orderId,
+                incidentType = incidentType,
+                description = description,
+                photoUrl = photoUrl,
+                affectedItem = affectedItem
+            )
+        )
+        if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+        else Result.failure(IllegalStateException(extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()}")))
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     suspend fun fetchShipments(orderId: Long? = null): Result<List<ShipmentDto>> = runCatching {

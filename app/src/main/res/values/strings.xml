@@ -228,4 +228,24 @@
     <string name="offer_lead_days_label">交货期（天）</string>
     <string name="offer_valid_until_label">报价有效期</string>
     <string name="offer_submit_btn">提交报价单</string>
+    <string name="order_filter_placeholder">搜索订单号、交易对方或日期…</string>
+    <string name="order_tab_stages">阶段</string>
+    <string name="order_tab_shipments">批次</string>
+    <string name="order_tab_docs">单证</string>
+    <string name="order_tab_incidents">异常</string>
+    <string name="order_tab_chat">消息</string>
+    <string name="stage_dialog_title">登记执行阶段完成 (FR-018)</string>
+    <string name="stage_date_label">实际完成日期 (YYYY-MM-DD)</string>
+    <string name="stage_note_label">完成备注说明</string>
+    <string name="stage_photo_label">照片凭证链接 (选填)</string>
+    <string name="shipment_form_title">确认批次发货 (UC-06 / FR-019)</string>
+    <string name="shipment_qty_label">本次发货数量</string>
+    <string name="shipment_date_label">发货日期 (YYYY-MM-DD)</string>
+    <string name="shipment_vehicle_label">车牌 / 运单号</string>
+    <string name="shipment_doc_ref_label">关联运输单据号 (CMR / 提单)</string>
+    <string name="shipment_submit_btn">确认批次发货</string>
+    <string name="incident_form_title">登记异常事件 (FR-020)</string>
+    <string name="incident_desc_label">异常情况详细描述</string>
+    <string name="incident_item_label">受影响商品明细</string>
+    <string name="incident_submit_btn">提交异常并通知负责人</string>
 </resources>

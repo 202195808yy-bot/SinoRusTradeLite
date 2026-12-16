@@ -228,4 +228,24 @@
     <string name="offer_lead_days_label">Lead Time (days)</string>
     <string name="offer_valid_until_label">Valid Until</string>
     <string name="offer_submit_btn">Submit Offer</string>
+    <string name="order_filter_placeholder">Search order #, counterparty, or date…</string>
+    <string name="order_tab_stages">Stages</string>
+    <string name="order_tab_shipments">Shipments</string>
+    <string name="order_tab_docs">Docs</string>
+    <string name="order_tab_incidents">Incidents</string>
+    <string name="order_tab_chat">Chat</string>
+    <string name="stage_dialog_title">Mark Stage Completed (FR-018)</string>
+    <string name="stage_date_label">Actual Date (YYYY-MM-DD)</string>
+    <string name="stage_note_label">Completion Note</string>
+    <string name="stage_photo_label">Photo Proof URL (optional)</string>
+    <string name="shipment_form_title">Confirm Batch Dispatch (UC-06)</string>
+    <string name="shipment_qty_label">Dispatched Qty</string>
+    <string name="shipment_date_label">Dispatch Date (YYYY-MM-DD)</string>
+    <string name="shipment_vehicle_label">Vehicle / Tracking No.</string>
+    <string name="shipment_doc_ref_label">Transport Doc Ref (CMR / BL)</string>
+    <string name="shipment_submit_btn">Confirm Dispatch</string>
+    <string name="incident_form_title">Report Order Incident (FR-020)</string>
+    <string name="incident_desc_label">Incident Description</string>
+    <string name="incident_item_label">Affected Product Item</string>
+    <string name="incident_submit_btn">Report &amp; Notify Responsible</string>
 </resources>

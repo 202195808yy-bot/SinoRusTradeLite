@@ -6,6 +6,7 @@ import com.sinorus.tradelite.core.data.TradeRepository
 import com.sinorus.tradelite.core.database.SyncLogEntity
 import com.sinorus.tradelite.core.network.DashboardSummaryDto
 import com.sinorus.tradelite.core.network.DocumentDto
+import com.sinorus.tradelite.core.network.IncidentDto
 import com.sinorus.tradelite.core.network.MessageThreadDto
 import com.sinorus.tradelite.core.network.OfferDto
 import com.sinorus.tradelite.core.network.OrderDto
@@ -38,6 +39,8 @@ data class TradeUiState(
     val pendingSignatureSha256: String? = null,
     val lastSignatureSha256: String? = null,
     val orders: List<OrderDto> = emptyList(),
+    val selectedOrderId: Long? = null,
+    val incidents: List<IncidentDto> = emptyList(),
     val shipments: List<ShipmentDto> = emptyList(),
     val documents: List<DocumentDto> = emptyList(),
     val payments: List<PaymentDto> = emptyList(),
@@ -83,6 +86,7 @@ class TradeAppViewModel @Inject constructor(
             val catRes = repo.fetchCatalog()
             val reqRes = repo.fetchRequests()
             val ordRes = repo.fetchOrders()
+            val incRes = repo.fetchIncidents()
             val shipRes = repo.fetchShipments()
             val docRes = repo.fetchDocuments()
             val payRes = repo.fetchPayments()
@@ -110,6 +114,7 @@ class TradeAppViewModel @Inject constructor(
                     activeRequestId = openRfq?.id,
                     offers = offers,
                     orders = ordRes.getOrDefault(it.orders),
+                    incidents = incRes.getOrDefault(it.incidents),
                     shipments = shipRes.getOrDefault(it.shipments),
                     documents = docRes.getOrDefault(it.documents),
                     payments = payRes.getOrDefault(it.payments),
@@ -237,16 +242,68 @@ class TradeAppViewModel @Inject constructor(
         }
     }
 
-    fun completeStage(orderId: Long, orderNumber: String, stageCode: String) {
+    fun selectOrder(orderId: Long) {
+        _uiState.update { it.copy(selectedOrderId = orderId) }
+    }
+
+    fun completeStage(
+        orderId: Long,
+        orderNumber: String,
+        stageCode: String,
+        actualDate: String? = null,
+        note: String = "",
+        photoUrl: String = ""
+    ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            repo.completeStage(orderId, orderNumber, stageCode)
+            repo.completeStage(orderId, orderNumber, stageCode, actualDate, note, photoUrl)
                 .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Stage $stageCode completed on server") }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Этап $stageCode выполнен / 阶段 $stageCode 已完成") }
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Queued offline: ${err.message}") }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                }
+        }
+    }
+
+    fun createShipment(
+        orderId: Long,
+        vehicleNo: String,
+        trackingNo: String?,
+        departureDate: String?,
+        shippedQty: String,
+        docRef: String
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.createShipment(orderId, vehicleNo, trackingNo, departureDate, shippedQty, docRef)
+                .onSuccess { shp ->
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Партия ${shp.number} отгружена / 批次 ${shp.number} 已发货") }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                }
+        }
+    }
+
+    fun reportIncident(
+        orderId: Long,
+        incidentType: String,
+        description: String,
+        photoUrl: String,
+        affectedItem: String
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.createIncident(orderId, incidentType, description, photoUrl, affectedItem)
+                .onSuccess {
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Инцидент зарегистрирован / 异常事件已登记并通知负责人") }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
                 }
         }
     }

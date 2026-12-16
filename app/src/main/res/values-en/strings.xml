@@ -210,4 +210,11 @@
     <string name="org_switch_title">Switch Organization (Sync Data &amp; Permissions)</string>
     <string name="org_active_permissions">Active Permissions</string>
     <string name="org_current_badge">Active</string>
+    <string name="kpi_pending_pay_title">Pending Payments (CNY)</string>
+    <string name="kpi_expiring_overdue_title">Expiring &amp; Overdue</string>
+    <string name="kpi_expiring_overdue_sub">Expiring docs: %1$d · Overdue: %2$d</string>
+    <string name="chip_message">Message</string>
+    <string name="home_event_feed_title">Deal Event Feed</string>
+    <string name="home_event_actor">Actor: %1$s</string>
+    <string name="home_event_empty">No order activity events yet.</string>
 </resources>

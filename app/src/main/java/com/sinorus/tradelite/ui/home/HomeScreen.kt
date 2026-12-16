@@ -78,7 +78,8 @@ private data class HomeTaskItem(
     val accentColor: Color,
     val badgeBg: Color,
     val badgeFg: Color,
-    val route: String
+    val route: String,
+    val deadlineKey: String = "9999-12-31"
 )
 
 @Composable
@@ -96,60 +97,72 @@ fun HomeScreen(
         viewModel.refreshAll()
     }
 
+    val roleCode = session?.roleCode ?: "buyer"
+    val canCommercial = roleCode in setOf("buyer", "supplier", "finance", "admin")
+
     val openRfq = state.requests.firstOrNull { it.status != "confirmed" }
     val firstOrder = state.orders.firstOrNull()
     val pendingDoc = state.documents.firstOrNull { it.status != "verified" }
     val pendingPay = state.payments.firstOrNull { it.status != "confirmed" }
 
+    // FR-009: Role-scoped today's tasks sorted chronologically by deadline
     val tasks = buildList {
-        if (openRfq != null) {
+        if (openRfq != null && roleCode in setOf("buyer", "supplier", "admin")) {
             add(
                 HomeTaskItem(
                     dealNo = openRfq.number,
                     ucCode = "UC-04",
-                    timeLabel = stringResource(R.string.home_offers_count, state.offers.size),
+                    timeLabel = openRfq.deadline ?: stringResource(R.string.home_offers_count, state.offers.size),
                     title = openRfq.title,
                     subtitle = "${openRfq.qty} ${openRfq.unit} · ${openRfq.incoterms ?: "CIF"} · ${openRfq.currency}",
                     accentColor = BrandBlue,
                     badgeBg = BrandBlueSoft,
                     badgeFg = BrandBlue,
-                    route = Routes.COMPARE_OFFERS
+                    route = Routes.COMPARE_OFFERS,
+                    deadlineKey = openRfq.deadline ?: "9999-12-30"
                 )
             )
         }
         if (firstOrder != null) {
             val doneStages = firstOrder.stages.count { it.status == "completed" }
+            val nextStageDeadline = firstOrder.stages
+                .filter { it.status != "completed" }
+                .mapNotNull { it.plannedDate }
+                .minOrNull()
             val supName = pickByLang(currentLang, firstOrder.supplierCompanyCn, firstOrder.supplierCompanyRu, "")
+            val orderSub = if (canCommercial) "$supName · ${firstOrder.totalAmount} ${firstOrder.currency}" else supName
             add(
                 HomeTaskItem(
                     dealNo = firstOrder.number,
                     ucCode = "UC-05",
-                    timeLabel = stringResource(R.string.home_stages_progress, doneStages, firstOrder.stages.size),
+                    timeLabel = nextStageDeadline ?: stringResource(R.string.home_stages_progress, doneStages, firstOrder.stages.size),
                     title = firstOrder.requestTitle ?: firstOrder.number,
-                    subtitle = "$supName · ${firstOrder.totalAmount} ${firstOrder.currency}",
+                    subtitle = orderSub,
                     accentColor = StatusGreen,
                     badgeBg = StatusGreenSoft,
                     badgeFg = StatusGreen,
-                    route = Routes.ORDER_DETAIL
+                    route = Routes.ORDER_DETAIL,
+                    deadlineKey = nextStageDeadline ?: "9999-12-29"
                 )
             )
         }
-        if (pendingDoc != null) {
+        if (pendingDoc != null && roleCode in setOf("buyer", "supplier", "logistics", "customs", "admin")) {
             add(
                 HomeTaskItem(
                     dealNo = pendingDoc.orderNumber ?: "DOC #${pendingDoc.id}",
                     ucCode = "UC-08",
-                    timeLabel = localizedStatus(pendingDoc.status),
+                    timeLabel = pendingDoc.expiresAt ?: localizedStatus(pendingDoc.status),
                     title = pickByLang(currentLang, pendingDoc.typeNameCn, pendingDoc.typeNameRu, pendingDoc.typeCode ?: "DOC"),
                     subtitle = stringResource(R.string.home_expires_kb, pendingDoc.expiresAt ?: "—", pendingDoc.sizeKb),
                     accentColor = StatusAmber,
                     badgeBg = StatusAmberSoft,
                     badgeFg = StatusAmber,
-                    route = Routes.DOCUMENTS
+                    route = Routes.DOCUMENTS,
+                    deadlineKey = pendingDoc.expiresAt ?: "9999-12-28"
                 )
             )
         }
-        if (pendingPay != null) {
+        if (pendingPay != null && canCommercial) {
             add(
                 HomeTaskItem(
                     dealNo = pendingPay.number,
@@ -160,11 +173,12 @@ fun HomeScreen(
                     accentColor = StatusRed,
                     badgeBg = StatusRedSoft,
                     badgeFg = StatusRed,
-                    route = Routes.PAYMENTS
+                    route = Routes.PAYMENTS,
+                    deadlineKey = "9999-12-27"
                 )
             )
         }
-    }
+    }.sortedBy { it.deadlineKey }
 
     Column(
         modifier = Modifier
@@ -269,13 +283,59 @@ fun HomeScreen(
             }
         }
 
+        // FR-008 Second KPI Row: Pending Payment Amount (commercial roles) & Expiring/Overdue Alerts
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (canCommercial) {
+                val pendingPayLabel = state.dashboard.pendingPayments ?: "0"
+                Card(
+                    onClick = { onNavigate(Routes.PAYMENTS) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = CardWhite),
+                    border = BorderStroke(1.dp, CardBorder)
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(pendingPayLabel, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.kpi_pending_pay_title), color = BrandBlue, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            Card(
+                onClick = { onNavigate(Routes.DOCUMENTS) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = StatusAmberSoft),
+                border = BorderStroke(1.dp, StatusAmber.copy(alpha = 0.35f))
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("${state.dashboard.overdueTasks}", color = StatusAmber, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.kpi_expiring_overdue_title), color = TextMain, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        stringResource(R.string.kpi_expiring_overdue_sub, state.dashboard.expiringDocs, state.dashboard.overdueTasks),
+                        color = TextMuted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+        }
+
+        // FR-010: Role-aware Quick Actions (Scan, Create RFQ, Upload Docs, Send Message, Sync Queue)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            QuickActionPill(stringResource(R.string.chip_scan), BrandBlueSoft, BrandBlue) { onNavigate(Routes.SCANNER) }
-            QuickActionPill(stringResource(R.string.chip_rfq), CardWhite, TextMain, CardBorder) { onNavigate(Routes.CREATE_RFQ) }
-            QuickActionPill(stringResource(R.string.chip_docs), CardWhite, TextMain, CardBorder) { onNavigate(Routes.DOCUMENTS) }
+            if (roleCode in setOf("buyer", "supplier", "logistics", "customs")) {
+                QuickActionPill(stringResource(R.string.chip_scan), BrandBlueSoft, BrandBlue) { onNavigate(Routes.SCANNER) }
+            }
+            if (roleCode == "buyer") {
+                QuickActionPill(stringResource(R.string.chip_rfq), CardWhite, TextMain, CardBorder) { onNavigate(Routes.CREATE_RFQ) }
+            }
+            if (roleCode in setOf("buyer", "supplier", "logistics", "customs")) {
+                QuickActionPill(stringResource(R.string.chip_docs), CardWhite, TextMain, CardBorder) { onNavigate(Routes.DOCUMENTS) }
+            }
+            if (roleCode in setOf("buyer", "supplier", "logistics", "customs", "finance")) {
+                QuickActionPill(stringResource(R.string.chip_message), BrandBlueSoft, BrandBlue) { onNavigate(Routes.CHAT) }
+            }
             QuickActionPill("${stringResource(R.string.chip_sync)} ($pendingSyncCount)", StatusGreenSoft, StatusGreen) { onNavigate(Routes.SYNC) }
         }
 
@@ -311,6 +371,63 @@ fun HomeScreen(
                         Text(task.title, color = TextMain, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(task.subtitle, color = TextMuted, style = MaterialTheme.typography.bodySmall)
                         Text(stringResource(R.string.task_cta), color = BrandBlue, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        // FR-011: Chronological Deal Event Feed (actor + timestamp)
+        Text(
+            text = stringResource(R.string.home_event_feed_title),
+            color = TextMain,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        if (state.dashboard.recentEvents.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = CardWhite),
+                border = BorderStroke(1.dp, CardBorder)
+            ) {
+                Text(
+                    text = stringResource(R.string.home_event_empty),
+                    color = TextMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        } else {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = CardWhite),
+                border = BorderStroke(1.dp, CardBorder)
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    state.dashboard.recentEvents.take(6).forEach { ev ->
+                        val evTitle = pickByLang(currentLang, ev.titleZh, ev.titleRu, ev.titleEn)
+                        val shortTs = ev.timestamp.replace("T", " ").take(16)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(Routes.ORDER_DETAIL) },
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(ev.orderNumber, color = BrandBlue, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                Text(shortTs, color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(evTitle, color = TextMain, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            Text(
+                                stringResource(R.string.home_event_actor, ev.actorName),
+                                color = TextMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                     }
                 }
             }

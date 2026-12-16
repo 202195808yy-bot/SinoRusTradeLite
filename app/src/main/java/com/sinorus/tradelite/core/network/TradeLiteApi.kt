@@ -86,11 +86,26 @@ data class LoginResponseDto(
     val detail: String? = null
 )
 
+data class DealEventDto(
+    @SerializedName("event_type") val eventType: String = "",
+    @SerializedName("order_id") val orderId: Long = 0,
+    @SerializedName("order_number") val orderNumber: String = "",
+    @SerializedName("title_zh") val titleZh: String = "",
+    @SerializedName("title_ru") val titleRu: String = "",
+    @SerializedName("title_en") val titleEn: String = "",
+    @SerializedName("actor_name") val actorName: String = "",
+    val timestamp: String = ""
+)
+
 data class DashboardSummaryDto(
     @SerializedName("attention_required") val attentionRequired: Int = 0,
     @SerializedName("active_orders") val activeOrders: Int = 0,
     @SerializedName("open_requests") val openRequests: Int = 0,
-    @SerializedName("pending_stages") val pendingStages: Int = 0
+    @SerializedName("pending_stages") val pendingStages: Int = 0,
+    @SerializedName("pending_payments") val pendingPayments: String? = null,
+    @SerializedName("expiring_docs") val expiringDocs: Int = 0,
+    @SerializedName("overdue_tasks") val overdueTasks: Int = 0,
+    @SerializedName("recent_events") val recentEvents: List<DealEventDto> = emptyList()
 )
 
 data class RequestDto(

@@ -210,4 +210,11 @@
     <string name="org_switch_title">Переключение организации (права и данные)</string>
     <string name="org_active_permissions">Текущие права доступа</string>
     <string name="org_current_badge">Активна</string>
+    <string name="kpi_pending_pay_title">К оплате (CNY)</string>
+    <string name="kpi_expiring_overdue_title">Сроки и просрочки</string>
+    <string name="kpi_expiring_overdue_sub">Истекают: %1$d · Просрочено: %2$d</string>
+    <string name="chip_message">Сообщение</string>
+    <string name="home_event_feed_title">Лента событий сделок</string>
+    <string name="home_event_actor">Исполнитель: %1$s</string>
+    <string name="home_event_empty">Событий по заказам пока нет.</string>
 </resources>

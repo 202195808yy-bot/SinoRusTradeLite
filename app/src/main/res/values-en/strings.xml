@@ -211,6 +211,7 @@
     <string name="org_active_permissions">Active Permissions</string>
     <string name="org_current_badge">Active</string>
     <string name="kpi_pending_pay_title">Pending Payments (CNY)</string>
+    <string name="kpi_pending_pay_sub">Tap to view settlements</string>
     <string name="kpi_expiring_overdue_title">Expiring &amp; Overdue</string>
     <string name="kpi_expiring_overdue_sub">Expiring docs: %1$d · Overdue: %2$d</string>
     <string name="chip_message">Message</string>

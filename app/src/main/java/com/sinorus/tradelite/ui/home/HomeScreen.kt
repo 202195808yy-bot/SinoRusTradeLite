@@ -192,10 +192,16 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            val activeOrg = state.organizations.firstOrNull { it.isActive }
+            val activeCompanyLabel = if (activeOrg != null) {
+                pickByLang(currentLang, activeOrg.nameCn, activeOrg.nameRu, activeOrg.nameRu)
+            } else {
+                session?.companyName ?: stringResource(R.string.greeting_sub)
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.greeting_prefix), color = BrandBlue, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 Text(session?.fullName ?: stringResource(R.string.greeting_user), color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(session?.companyName ?: stringResource(R.string.greeting_sub), color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                Text(activeCompanyLabel, color = TextMuted, style = MaterialTheme.typography.bodySmall)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { viewModel.refreshAll() }) {
@@ -238,9 +244,24 @@ fun HomeScreen(
         if (!state.isOnline) {
             OfflineBanner(state.errorMessage ?: stringResource(R.string.offline_banner))
         }
-        state.bannerMessage?.let { msg ->
-            Surface(shape = RoundedCornerShape(10.dp), color = StatusGreenSoft, modifier = Modifier.fillMaxWidth()) {
-                Text(msg, color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+        state.bannerMessage?.let { rawMsg ->
+            val displayMsg = if (" / " in rawMsg) {
+                val parts = rawMsg.split(" / ", limit = 2)
+                if (currentLang.startsWith("zh")) parts[1].trim() else parts[0].trim()
+            } else rawMsg
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StatusGreenSoft,
+                modifier = Modifier.fillMaxWidth().clickable { viewModel.clearBanner() }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(displayMsg, color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Text("✕", color = StatusGreen, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                }
             }
         }
 
@@ -283,13 +304,16 @@ fun HomeScreen(
             }
         }
 
-        // FR-008 Second KPI Row: Pending Payment Amount (commercial roles) & Expiring/Overdue Alerts
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // FR-008 Second KPI Row: Equal-height Pending Payment Amount (commercial roles) & Expiring/Overdue Alerts
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             if (canCommercial) {
                 val pendingPayLabel = state.dashboard.pendingPayments ?: "0"
                 Card(
                     onClick = { onNavigate(Routes.PAYMENTS) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = CardWhite),
                     border = BorderStroke(1.dp, CardBorder)
@@ -297,12 +321,13 @@ fun HomeScreen(
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(pendingPayLabel, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Text(stringResource(R.string.kpi_pending_pay_title), color = BrandBlue, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.kpi_pending_pay_sub), color = TextMuted, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
             Card(
                 onClick = { onNavigate(Routes.DOCUMENTS) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = StatusAmberSoft),
                 border = BorderStroke(1.dp, StatusAmber.copy(alpha = 0.35f))

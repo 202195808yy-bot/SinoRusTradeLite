@@ -211,6 +211,7 @@
     <string name="org_active_permissions">当前操作权限</string>
     <string name="org_current_badge">当前</string>
     <string name="kpi_pending_pay_title">待付款金额 (CNY)</string>
+    <string name="kpi_pending_pay_sub">点击进入结算核销</string>
     <string name="kpi_expiring_overdue_title">临期与逾期预警</string>
     <string name="kpi_expiring_overdue_sub">临期单证：%1$d · 逾期任务：%2$d</string>
     <string name="chip_message">发消息</string>

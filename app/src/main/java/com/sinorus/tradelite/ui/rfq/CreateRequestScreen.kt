@@ -111,15 +111,15 @@ private fun ProductThumbImage(url: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(BrandBlueSoft),
+            .background(BrandBlueSoft.copy(alpha = 0.35f)),
         contentAlignment = Alignment.Center
     ) {
         if (bitmap != null) {
             Image(
                 bitmap = bitmap!!,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(4.dp)
             )
         } else {
             Icon(
@@ -323,16 +323,11 @@ fun CreateRequestScreen(
                                 border = BorderStroke(if (isPicked) 2.dp else 1.dp, if (isPicked) BrandBlue else CardBorder)
                             ) {
                                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Box(modifier = Modifier.fillMaxWidth().height(110.dp)) {
+                                    Box(modifier = Modifier.fillMaxWidth().height(112.dp)) {
                                         ProductThumbImage(url = prod.photoUrl, modifier = Modifier.fillMaxSize())
-                                        if (prod.qualityGrade.isNotBlank()) {
-                                            Box(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
-                                                PillBadge(prod.qualityGrade, StatusGreenSoft, StatusGreen)
-                                            }
-                                        }
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
-                                            color = CardWhite.copy(alpha = 0.9f),
+                                            color = CardWhite.copy(alpha = 0.92f),
                                             modifier = Modifier
                                                 .align(Alignment.BottomEnd)
                                                 .padding(6.dp)
@@ -357,6 +352,9 @@ fun CreateRequestScreen(
                                         }
                                     }
                                     Text(label, color = TextMain, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (prod.qualityGrade.isNotBlank()) {
+                                        PillBadge(prod.qualityGrade, StatusGreenSoft, StatusGreen)
+                                    }
                                     if (priceText != null || leadText != null) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -530,13 +528,11 @@ fun CreateRequestScreen(
                             .background(BrandBlueSoft.copy(alpha = 0.25f))
                     ) {
                         ProductThumbImage(url = prod.photoUrl, modifier = Modifier.fillMaxSize())
-                        if (prod.qualityGrade.isNotBlank()) {
-                            Box(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
-                                PillBadge(prod.qualityGrade, StatusGreenSoft, StatusGreen)
-                            }
-                        }
                     }
                     Text(pTitle, color = TextMain, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (prod.qualityGrade.isNotBlank()) {
+                        PillBadge(prod.qualityGrade, StatusGreenSoft, StatusGreen)
+                    }
                     if (pSub.isNotBlank() && pSub != pTitle) {
                         Text(pSub, color = TextMuted, style = MaterialTheme.typography.bodySmall)
                     }

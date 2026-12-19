@@ -71,6 +71,7 @@ import com.sinorus.tradelite.core.designsystem.StatusRed
 import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
+import com.sinorus.tradelite.core.network.DealEventDto
 import com.sinorus.tradelite.navigation.Routes
 import com.sinorus.tradelite.ui.TradeAppViewModel
 
@@ -432,7 +433,28 @@ fun HomeScreen(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
-        if (state.dashboard.recentEvents.isEmpty()) {
+        val existingEventNumbers = state.dashboard.recentEvents.map { it.orderNumber }.toSet()
+        val syntheticRfqEvents = openRfqs
+            .filter { it.number.isNotBlank() && it.number !in existingEventNumbers }
+            .map { req ->
+                val zhTitle = pickTranslatedTitle("zh", req.title, req.titleTranslated, req.number)
+                val ruTitle = pickTranslatedTitle("ru", req.title, req.titleTranslated, req.number)
+                DealEventDto(
+                    eventType = "rfq",
+                    orderId = req.id,
+                    orderNumber = req.number,
+                    titleZh = "发起询价单「$zhTitle」",
+                    titleRu = "Создан запрос цены «$ruTitle»",
+                    titleEn = "RFQ created: ${req.title}",
+                    actorName = session?.fullName?.takeIf { it.isNotBlank() } ?: "Покупатель / 采购商",
+                    timestamp = req.createdAt.orEmpty()
+                )
+            }
+        val mergedEvents = (syntheticRfqEvents + state.dashboard.recentEvents)
+            .sortedByDescending { it.timestamp }
+            .take(10)
+
+        if (mergedEvents.isEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -447,7 +469,7 @@ fun HomeScreen(
                 )
             }
         } else {
-            val allEvents = state.dashboard.recentEvents.take(10)
+            val allEvents = mergedEvents
             val visibleEvents = if (showAllEvents) allEvents else allEvents.take(4)
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -467,6 +489,7 @@ fun HomeScreen(
                         val shortTs = formatShortEventTime(ev.timestamp)
                         val actorLabel = pickBilingualMessage(currentLang, ev.actorName)
                         val dotColor = when (ev.eventType.lowercase()) {
+                            "rfq" -> Color(0xFF6366F1)
                             "incident" -> StatusRed
                             "payment" -> StatusAmber
                             "stage" -> StatusGreen
@@ -478,8 +501,13 @@ fun HomeScreen(
                                 .fillMaxWidth()
                                 .height(IntrinsicSize.Min)
                                 .clickable {
-                                    viewModel.selectOrder(ev.orderId)
-                                    onNavigate(Routes.ORDER_DETAIL)
+                                    if (ev.eventType.equals("rfq", ignoreCase = true)) {
+                                        viewModel.selectRequest(ev.orderId)
+                                        onNavigate(Routes.COMPARE_OFFERS)
+                                    } else {
+                                        viewModel.selectOrder(ev.orderId)
+                                        onNavigate(Routes.ORDER_DETAIL)
+                                    }
                                 }
                         ) {
                             Column(

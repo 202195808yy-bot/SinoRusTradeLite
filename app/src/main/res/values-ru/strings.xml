@@ -150,7 +150,17 @@
     <string name="home_stages_progress">%1$d/%2$d этапов</string>
     <string name="home_expires_kb">Срок до: %1$s · %2$d КБ</string>
     <string name="home_order_method">Заказ %1$s · %2$s</string>
+    <string name="status_all">Все</string>
+    <string name="status_created">Создан</string>
+    <string name="status_delivered">Доставлен</string>
+    <string name="status_cancelled">Отменён</string>
+    <string name="status_closed">Закрыт</string>
     <string name="status_completed">Завершён</string>
+    <string name="incident_type_delay">Задержка</string>
+    <string name="incident_type_damage">Повреждение</string>
+    <string name="incident_type_customs_hold">Таможня</string>
+    <string name="incident_type_documents">Документы</string>
+    <string name="incident_type_packaging_check">Упаковка</string>
     <string name="status_in_progress">В работе</string>
     <string name="status_pending">Ожидает</string>
     <string name="status_uploaded">Загружен</string>
@@ -179,7 +189,7 @@
     <string name="stage_code_delivered">6. Приёмка на складе</string>
     <string name="stage_code_settled">7. Финансовый расчёт и закрытие</string>
     <string name="order_sha256_label">ЭП SHA-256 (63-ФЗ ПЭП)</string>
-    <string name="order_progress_label">Прогресс 7-этапного автомата: %1$d / %2$d</string>
+    <string name="order_progress_label">Прогресс этапов заказа: %1$d / %2$d</string>
     <string name="stage_plan_label">План: %1$s</string>
     <string name="stage_fact_label">Факт: %1$s</string>
     <string name="stage_complete_btn">Завершить</string>

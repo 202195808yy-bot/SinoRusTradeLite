@@ -22,7 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,11 +37,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
+import com.sinorus.tradelite.core.formatQtyDisplay
+import com.sinorus.tradelite.core.localizedIncidentType
 import com.sinorus.tradelite.core.localizedStage
 import com.sinorus.tradelite.core.localizedStatus
+import com.sinorus.tradelite.core.localizedUnit
+import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.pickTranslatedTitle
 import com.sinorus.tradelite.core.designsystem.BrandBlue
@@ -213,7 +218,7 @@ fun OrderDetailScreen(
                         FilterChip(
                             selected = statusFilter == st,
                             onClick = { statusFilter = st },
-                            label = { Text(if (st == "all") "ALL" else localizedStatus(st), style = MaterialTheme.typography.labelSmall) }
+                            label = { Text(localizedStatus(st), style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
@@ -235,21 +240,17 @@ fun OrderDetailScreen(
         }
 
         state.bannerMessage?.let { rawMsg ->
-            val displayMsg = if (" / " in rawMsg) {
-                val parts = rawMsg.split(" / ", limit = 2)
-                if (currentLang.startsWith("zh")) parts[1].trim() else parts[0].trim()
-            } else rawMsg
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = StatusGreenSoft,
                 modifier = Modifier.fillMaxWidth().clickable { viewModel.clearBanner() }
             ) {
-                Text(displayMsg, color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                Text(pickBilingualMessage(currentLang, rawMsg), color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
             }
         }
         state.errorMessage?.let { err ->
             Surface(shape = RoundedCornerShape(10.dp), color = StatusRedSoft, modifier = Modifier.fillMaxWidth()) {
-                Text(err, color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                Text(pickBilingualMessage(currentLang, err), color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
             }
         }
 
@@ -257,7 +258,7 @@ fun OrderDetailScreen(
             val totalStages = ord.stages.size.coerceAtLeast(1)
             val doneStages = ord.stages.count { it.status == "completed" }
             val progress = doneStages.toFloat() / totalStages.toFloat()
-            val itemQtyText = if (!ord.requestQty.isNullOrBlank()) " · ${ord.requestQty} ${ord.requestUnit ?: ""}" else ""
+            val itemQtyText = if (!ord.requestQty.isNullOrBlank()) " · ${formatQtyDisplay(ord.requestQty)} ${localizedUnit(currentLang, ord.requestUnit)}" else ""
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val displayTitle = pickTranslatedTitle(currentLang, ord.requestTitle, ord.requestTitleTranslated, ord.number)
@@ -303,7 +304,13 @@ fun OrderDetailScreen(
                 AssistChip(onClick = { onNavigate(Routes.SCANNER) }, label = { Text(stringResource(R.string.order_chip_scan), maxLines = 1) })
             }
             AssistChip(onClick = { onNavigate(Routes.TRACKING) }, label = { Text(stringResource(R.string.order_chip_track), maxLines = 1) })
-            AssistChip(onClick = { onNavigate(Routes.DOCUMENTS) }, label = { Text(stringResource(R.string.order_chip_docs), maxLines = 1) })
+            AssistChip(
+                onClick = {
+                    activeOrder?.let { viewModel.selectDocOrder(it.id) }
+                    onNavigate(Routes.DOCUMENTS)
+                },
+                label = { Text(stringResource(R.string.order_chip_docs), maxLines = 1) }
+            )
             if (canCommercial) {
                 AssistChip(onClick = { onNavigate(Routes.PAYMENTS) }, label = { Text(stringResource(R.string.order_chip_pay), maxLines = 1) })
             }
@@ -317,12 +324,12 @@ fun OrderDetailScreen(
             stringResource(R.string.order_tab_incidents),
             stringResource(R.string.order_tab_chat)
         )
-        ScrollableTabRow(selectedTabIndex = activeTab, edgePadding = 0.dp) {
+        TabRow(selectedTabIndex = activeTab) {
             tabTitles.forEachIndexed { idx, title ->
                 Tab(
                     selected = activeTab == idx,
                     onClick = { activeTab = idx },
-                    text = { Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold) }
+                    text = { Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
         }
@@ -391,7 +398,7 @@ fun OrderDetailScreen(
                                     value = shipQty,
                                     onValueChange = { shipQty = it },
                                     label = { Text(stringResource(R.string.shipment_qty_label)) },
-                                    placeholder = { Text("${activeOrder.requestQty ?: "500"} ${activeOrder.requestUnit ?: ""}") },
+                                    placeholder = { Text("${formatQtyDisplay(activeOrder.requestQty).ifEmpty { "500" }} ${localizedUnit(currentLang, activeOrder.requestUnit)}") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -423,7 +430,7 @@ fun OrderDetailScreen(
                                             vehicleNo = shipVehicle,
                                             trackingNo = null,
                                             departureDate = shipDate,
-                                            shippedQty = shipQty.ifBlank { "${activeOrder.requestQty ?: "1"} ${activeOrder.requestUnit ?: ""}" },
+                                            shippedQty = shipQty.ifBlank { "${formatQtyDisplay(activeOrder.requestQty).ifEmpty { "1" }} ${localizedUnit(currentLang, activeOrder.requestUnit)}" },
                                             docRef = shipDocRef
                                         )
                                         shipQty = ""
@@ -454,7 +461,13 @@ fun OrderDetailScreen(
                             }
                         }
                     }
-                    Button(onClick = { onNavigate(Routes.DOCUMENTS) }, modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            viewModel.selectDocOrder(activeOrder.id)
+                            onNavigate(Routes.DOCUMENTS)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Text(stringResource(R.string.order_chip_docs))
                     }
                 }
@@ -465,7 +478,7 @@ fun OrderDetailScreen(
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(inc.incidentType, fontWeight = FontWeight.Bold, color = StatusRed)
+                                    Text(localizedIncidentType(inc.incidentType), fontWeight = FontWeight.Bold, color = StatusRed)
                                     PillBadge(localizedStatus(inc.status), if (inc.status == "open") StatusRedSoft else StatusGreenSoft, if (inc.status == "open") StatusRed else StatusGreen)
                                 }
                                 Text(inc.description, style = MaterialTheme.typography.bodySmall, color = TextMain)
@@ -485,7 +498,7 @@ fun OrderDetailScreen(
                                         FilterChip(
                                             selected = incType == tp,
                                             onClick = { incType = tp },
-                                            label = { Text(tp, style = MaterialTheme.typography.labelSmall) }
+                                            label = { Text(localizedIncidentType(tp), style = MaterialTheme.typography.labelSmall) }
                                         )
                                     }
                                 }

@@ -17,6 +17,11 @@ fun localizedRole(code: String?): String = when (code?.lowercase()) {
 
 @Composable
 fun localizedStatus(status: String?): String = when (status?.lowercase()) {
+    "all" -> stringResource(R.string.status_all)
+    "created" -> stringResource(R.string.status_created)
+    "delivered" -> stringResource(R.string.status_delivered)
+    "cancelled" -> stringResource(R.string.status_cancelled)
+    "closed" -> stringResource(R.string.status_closed)
     "completed" -> stringResource(R.string.status_completed)
     "in_progress" -> stringResource(R.string.status_in_progress)
     "pending" -> stringResource(R.string.status_pending)
@@ -32,6 +37,23 @@ fun localizedStatus(status: String?): String = when (status?.lowercase()) {
     "quoted" -> stringResource(R.string.status_quoted)
     "accepted" -> stringResource(R.string.status_accepted)
     else -> status ?: "—"
+}
+
+@Composable
+fun localizedIncidentType(type: String?): String = when (type?.lowercase()) {
+    "delay" -> stringResource(R.string.incident_type_delay)
+    "damage" -> stringResource(R.string.incident_type_damage)
+    "customs_hold" -> stringResource(R.string.incident_type_customs_hold)
+    "documents" -> stringResource(R.string.incident_type_documents)
+    "packaging_check" -> stringResource(R.string.incident_type_packaging_check)
+    else -> type ?: "—"
+}
+
+fun formatQtyDisplay(rawQty: String?): String {
+    val s = rawQty?.trim().orEmpty()
+    if (s.isEmpty()) return ""
+    val bd = s.toBigDecimalOrNull() ?: return s
+    return bd.stripTrailingZeros().toPlainString()
 }
 
 @Composable

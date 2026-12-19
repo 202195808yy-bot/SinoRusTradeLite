@@ -150,7 +150,17 @@
     <string name="home_stages_progress">%1$d/%2$d 阶段</string>
     <string name="home_expires_kb">有效期：%1$s · %2$d KB</string>
     <string name="home_order_method">订单 %1$s · %2$s</string>
+    <string name="status_all">全部</string>
+    <string name="status_created">已创建</string>
+    <string name="status_delivered">已送达</string>
+    <string name="status_cancelled">已取消</string>
+    <string name="status_closed">已关闭</string>
     <string name="status_completed">已完成</string>
+    <string name="incident_type_delay">运输延误</string>
+    <string name="incident_type_damage">货损破损</string>
+    <string name="incident_type_customs_hold">海关滞留</string>
+    <string name="incident_type_documents">单证异常</string>
+    <string name="incident_type_packaging_check">包装核验</string>
     <string name="status_in_progress">进行中</string>
     <string name="status_pending">待处理</string>
     <string name="status_uploaded">已上传</string>
@@ -179,7 +189,7 @@
     <string name="stage_code_delivered">6. 仓库签收</string>
     <string name="stage_code_settled">7. 财务结算与归档</string>
     <string name="order_sha256_label">SHA-256 电子签章 (63-ФЗ ПЭП)</string>
-    <string name="order_progress_label">7 阶段状态机进度：%1$d / %2$d</string>
+    <string name="order_progress_label">订单阶段进度：%1$d / %2$d</string>
     <string name="stage_plan_label">计划：%1$s</string>
     <string name="stage_fact_label">实际：%1$s</string>
     <string name="stage_complete_btn">标记完成</string>

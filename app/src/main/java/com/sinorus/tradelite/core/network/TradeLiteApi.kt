@@ -131,6 +131,9 @@ data class ProductDto(
     @SerializedName("quality_grade") val qualityGrade: String = "",
     @SerializedName("specs_ru") val specsRu: String = "",
     @SerializedName("specs_cn") val specsCn: String = "",
+    @SerializedName("ref_price") val refPrice: String? = null,
+    @SerializedName("ref_currency") val refCurrency: String = "CNY",
+    @SerializedName("lead_days") val leadDays: Int? = null,
     @SerializedName("photo_url") val photoUrl: String = ""
 )
 

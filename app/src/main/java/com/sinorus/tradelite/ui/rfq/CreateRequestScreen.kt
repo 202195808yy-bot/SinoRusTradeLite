@@ -20,12 +20,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +37,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.Dialog
+import com.sinorus.tradelite.core.network.ProductDto
+import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -140,6 +148,7 @@ fun CreateRequestScreen(
     var category by remember { mutableStateOf("CAT-01-A") }
     var unit by remember { mutableStateOf("kg") }
     var selectedProductId by remember { mutableStateOf<Long?>(null) }
+    var previewProduct by remember { mutableStateOf<ProductDto?>(null) }
     var selectedParentCat by remember { mutableStateOf("ALL") }
     var selectedSubCat by remember { mutableStateOf("ALL") }
     var incoterms by remember { mutableStateOf("CIF") }
@@ -148,6 +157,32 @@ fun CreateRequestScreen(
     var shipDate by remember { mutableStateOf(LocalDate.now().plusDays(14).toString()) }
     var range by remember { mutableStateOf(500f..2500f) }
     var localError by remember { mutableStateOf<String?>(null) }
+
+    fun currencySymbol(cur: String): String = when (cur.uppercase()) {
+        "RUB" -> "₽"
+        "USD" -> "$"
+        else -> "¥"
+    }
+
+    fun applyProductToForm(prod: ProductDto) {
+        val label = pickByLang(currentLang, prod.titleCn, prod.titleRu, prod.titleRu)
+        selectedProductId = prod.id
+        itemName = label
+        category = prod.categoryCode.ifBlank { "CAT-01-A" }
+        unit = prod.unit.ifBlank { "kg" }
+        val moqNum = prod.moq.toDoubleOrNull()
+        val moqFloat = moqNum?.toFloat()?.coerceIn(100f, 4500f)
+        if (moqFloat != null) {
+            range = moqFloat..(moqFloat * 2f).coerceAtMost(5000f).coerceAtLeast(moqFloat)
+        }
+        val refP = prod.refPrice?.toDoubleOrNull()
+        if (refP != null && refP > 0.0) {
+            currency = prod.refCurrency.ifBlank { "CNY" }
+            val baseQty = moqNum ?: range.start.toDouble()
+            targetPrice = String.format(Locale.US, "%.2f", refP * baseQty)
+        }
+        localError = null
+    }
 
     Column(
         modifier = Modifier
@@ -252,7 +287,7 @@ fun CreateRequestScreen(
                             }
                         }
                     }
-                    // Rich product cards with thumbnail, quality badge, specs, MOQ & supplier
+                    // Rich product cards with tap-to-zoom thumbnail, reference price, lead time, quality badge & supplier
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -263,39 +298,101 @@ fun CreateRequestScreen(
                             val specText = pickByLang(currentLang, prod.specsCn, prod.specsRu, "")
                             val subName = pickByLang(currentLang, prod.categoryNameCn, prod.categoryNameRu, prod.categoryCode)
                             val supplierName = pickByLang(currentLang, prod.supplierNameCn, prod.supplierNameRu, "")
-                            val moqText = "${formatQtyDisplay(prod.moq)} ${localizedUnit(currentLang, prod.unit)}"
+                            val unitDisp = localizedUnit(currentLang, prod.unit)
+                            val moqPrefix = when (currentLang) {
+                                "zh" -> "起订"
+                                "ru" -> "Мин."
+                                else -> "MOQ"
+                            }
+                            val moqText = "$moqPrefix ${formatQtyDisplay(prod.moq)} $unitDisp"
+                            val priceText = prod.refPrice?.takeIf { it.isNotBlank() }?.let {
+                                "${currencySymbol(prod.refCurrency)}$it / $unitDisp"
+                            }
+                            val leadText = prod.leadDays?.let { d ->
+                                when (currentLang) {
+                                    "zh" -> "交期 ${d}天"
+                                    "ru" -> "${d} дн."
+                                    else -> "${d}d"
+                                }
+                            }
                             Card(
-                                onClick = {
-                                    selectedProductId = prod.id
-                                    itemName = label
-                                    category = prod.categoryCode.ifBlank { "CAT-01-A" }
-                                    unit = prod.unit.ifBlank { "kg" }
-                                    val moqFloat = prod.moq.toFloatOrNull()?.coerceIn(100f, 4500f)
-                                    if (moqFloat != null) {
-                                        range = moqFloat..(moqFloat * 2f).coerceAtMost(5000f).coerceAtLeast(moqFloat)
-                                    }
-                                    localError = null
-                                },
-                                modifier = Modifier.width(228.dp),
+                                onClick = { applyProductToForm(prod) },
+                                modifier = Modifier.width(240.dp),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = CardDefaults.cardColors(containerColor = if (isPicked) BrandBlueSoft.copy(alpha = 0.25f) else CardWhite),
                                 border = BorderStroke(if (isPicked) 2.dp else 1.dp, if (isPicked) BrandBlue else CardBorder)
                             ) {
                                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Box(modifier = Modifier.fillMaxWidth().height(104.dp)) {
+                                    Box(modifier = Modifier.fillMaxWidth().height(110.dp)) {
                                         ProductThumbImage(url = prod.photoUrl, modifier = Modifier.fillMaxSize())
                                         if (prod.qualityGrade.isNotBlank()) {
                                             Box(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
                                                 PillBadge(prod.qualityGrade, StatusGreenSoft, StatusGreen)
                                             }
                                         }
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = CardWhite.copy(alpha = 0.9f),
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(6.dp)
+                                                .clickable { previewProduct = prod }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Icon(Icons.Outlined.ZoomIn, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(14.dp))
+                                                Text(
+                                                    text = when (currentLang) {
+                                                        "zh" -> "大图"
+                                                        "ru" -> "Фото"
+                                                        else -> "Zoom"
+                                                    },
+                                                    color = BrandBlue,
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        }
                                     }
                                     Text(label, color = TextMain, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (priceText != null || leadText != null) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (priceText != null) {
+                                                Text(priceText, color = BrandBlue, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            }
+                                            if (leadText != null) {
+                                                PillBadge(leadText, BrandBlueSoft, BrandBlue)
+                                            }
+                                        }
+                                    }
                                     if (specText.isNotBlank()) {
                                         Text(specText, color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     }
                                     Text("$subName · HS ${prod.hsCode}", color = BrandBlue, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("MOQ $moqText" + if (supplierName.isNotBlank()) " · $supplierName" else "", color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    HorizontalDivider(color = CardBorder)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(moqText, color = TextMain, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        if (supplierName.isNotBlank()) {
+                                            Text(
+                                                supplierName,
+                                                color = TextMuted,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(start = 6.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -391,5 +488,126 @@ fun CreateRequestScreen(
             }
         )
         Spacer(Modifier.height(12.dp))
+    }
+
+    previewProduct?.let { prod ->
+        val pTitle = pickByLang(currentLang, prod.titleCn, prod.titleRu, prod.titleRu)
+        val pSub = if (currentLang == "zh") prod.titleRu else prod.titleCn
+        val pSpecs = pickByLang(currentLang, prod.specsCn, prod.specsRu, "")
+        val pCat = buildString {
+            val parentName = pickByLang(currentLang, prod.parentCategoryNameCn, prod.parentCategoryNameRu, "")
+            val childName = pickByLang(currentLang, prod.categoryNameCn, prod.categoryNameRu, prod.categoryCode)
+            if (parentName.isNotBlank() && parentName != childName) append("$parentName / ")
+            append(childName)
+        }
+        val pSupplier = pickByLang(currentLang, prod.supplierNameCn, prod.supplierNameRu, "—")
+        val pUnit = localizedUnit(currentLang, prod.unit)
+        val pPrice = prod.refPrice?.takeIf { it.isNotBlank() }?.let { "${currencySymbol(prod.refCurrency)}$it / $pUnit" } ?: "—"
+        val pLead = prod.leadDays?.let { d ->
+            when (currentLang) {
+                "zh" -> "$d 天"
+                "ru" -> "$d дн."
+                else -> "${d}d"
+            }
+        } ?: "—"
+        val pMoq = "${formatQtyDisplay(prod.moq)} $pUnit"
+
+        Dialog(onDismissRequest = { previewProduct = null }) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = CardWhite,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(210.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BrandBlueSoft.copy(alpha = 0.25f))
+                    ) {
+                        ProductThumbImage(url = prod.photoUrl, modifier = Modifier.fillMaxSize())
+                        if (prod.qualityGrade.isNotBlank()) {
+                            Box(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                                PillBadge(prod.qualityGrade, StatusGreenSoft, StatusGreen)
+                            }
+                        }
+                    }
+                    Text(pTitle, color = TextMain, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (pSub.isNotBlank() && pSub != pTitle) {
+                        Text(pSub, color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (pSpecs.isNotBlank()) {
+                        Text(pSpecs, color = TextMain, style = MaterialTheme.typography.bodySmall)
+                    }
+                    HorizontalDivider(color = CardBorder)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = when (currentLang) { "zh" -> "参考单价"; "ru" -> "Ориент. цена"; else -> "Ref. Price" },
+                                color = TextMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(pPrice, color = BrandBlue, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = when (currentLang) { "zh" -> "最小起订量"; "ru" -> "Мин. заказ"; else -> "MOQ" },
+                                color = TextMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(pMoq, color = TextMain, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = when (currentLang) { "zh" -> "常规交期"; "ru" -> "Срок"; else -> "Lead Time" },
+                                color = TextMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(pLead, color = TextMain, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = when (currentLang) { "zh" -> "HS 编码"; "ru" -> "Код ТН ВЭД"; else -> "HS Code" },
+                                color = TextMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(prod.hsCode.ifBlank { "—" }, color = BrandBlue, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Text(
+                        text = "${when (currentLang) { "zh" -> "分类"; "ru" -> "Категория"; else -> "Category" }}: $pCat",
+                        color = TextMuted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Text(
+                        text = "${when (currentLang) { "zh" -> "供应商"; "ru" -> "Поставщик"; else -> "Supplier" }}: $pSupplier",
+                        color = TextMuted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { previewProduct = null }) {
+                            Text(when (currentLang) { "zh" -> "关闭"; "ru" -> "Закрыть"; else -> "Close" })
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = {
+                            applyProductToForm(prod)
+                            previewProduct = null
+                        }) {
+                            Text(when (currentLang) { "zh" -> "选择并填入询价"; "ru" -> "Выбрать для RFQ"; else -> "Use for RFQ" })
+                        }
+                    }
+                }
+            }
+        }
     }
 }

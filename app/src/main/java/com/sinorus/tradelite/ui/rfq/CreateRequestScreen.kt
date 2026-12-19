@@ -1,5 +1,9 @@
 package com.sinorus.tradelite.ui.rfq
 
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,11 +15,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +34,7 @@ import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,27 +42,85 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
+import com.sinorus.tradelite.core.formatQtyDisplay
 import com.sinorus.tradelite.core.localizedUnit
 import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
-import java.time.LocalDate
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardBorder
+import com.sinorus.tradelite.core.designsystem.CardWhite
 import com.sinorus.tradelite.core.designsystem.CleanWhiteCard
 import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.PrimaryBottomButton
+import com.sinorus.tradelite.core.designsystem.StatusGreen
+import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
 import com.sinorus.tradelite.core.designsystem.StatusRed
 import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.ui.TradeAppViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.URL
+import java.time.LocalDate
+
+private object CatalogThumbCache {
+    private val cache = LruCache<String, ImageBitmap>(32)
+    fun get(url: String): ImageBitmap? = cache.get(url)
+    fun put(url: String, bmp: ImageBitmap) { cache.put(url, bmp) }
+}
+
+@Composable
+private fun ProductThumbImage(url: String, modifier: Modifier = Modifier) {
+    var bitmap by remember(url) { mutableStateOf(CatalogThumbCache.get(url)) }
+    LaunchedEffect(url) {
+        if (url.isBlank() || bitmap != null) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                URL(url).openStream().use { stream ->
+                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+        if (loaded != null) {
+            CatalogThumbCache.put(url, loaded)
+            bitmap = loaded
+        }
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(BrandBlueSoft),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap!!,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Outlined.Inventory2,
+                contentDescription = null,
+                tint = BrandBlue,
+                modifier = Modifier.size(32.dp)
+            )
+        }
+    }
+}
 
 @Composable
 fun CreateRequestScreen(
@@ -67,9 +135,11 @@ fun CreateRequestScreen(
     val priceInvalidError = stringResource(R.string.rfq_price_invalid_error)
     val dateInvalidError = stringResource(R.string.rfq_date_invalid_error)
     var itemName by remember(defaultName) { mutableStateOf(defaultName) }
-    var category by remember { mutableStateOf("TEXTILE_RAW") }
+    var category by remember { mutableStateOf("CAT-01-A") }
     var unit by remember { mutableStateOf("kg") }
     var selectedProductId by remember { mutableStateOf<Long?>(null) }
+    var selectedParentCat by remember { mutableStateOf("ALL") }
+    var selectedSubCat by remember { mutableStateOf("ALL") }
     var incoterms by remember { mutableStateOf("CIF") }
     var currency by remember { mutableStateOf("CNY") }
     var targetPrice by remember { mutableStateOf("75000.00") }
@@ -100,6 +170,34 @@ fun CreateRequestScreen(
         }
 
         if (uiState.catalog.isNotEmpty()) {
+            val parentCategories = uiState.catalog
+                .map { prod ->
+                    val pCode = prod.parentCategoryCode.ifBlank { prod.categoryCode }
+                    val pName = pickByLang(
+                        currentLang,
+                        prod.parentCategoryNameCn.ifBlank { prod.categoryNameCn },
+                        prod.parentCategoryNameRu.ifBlank { prod.categoryNameRu },
+                        pCode
+                    )
+                    pCode to pName
+                }
+                .distinctBy { it.first }
+
+            val byParent = if (selectedParentCat == "ALL") uiState.catalog else {
+                uiState.catalog.filter { (it.parentCategoryCode.ifBlank { it.categoryCode }) == selectedParentCat }
+            }
+
+            val subCategories = byParent
+                .filter { it.parentCategoryCode.isNotBlank() && it.categoryCode != it.parentCategoryCode }
+                .map { prod ->
+                    prod.categoryCode to pickByLang(currentLang, prod.categoryNameCn, prod.categoryNameRu, prod.categoryCode)
+                }
+                .distinctBy { it.first }
+
+            val visibleProducts = if (selectedSubCat == "ALL") byParent else {
+                byParent.filter { it.categoryCode == selectedSubCat }
+            }
+
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -108,22 +206,96 @@ fun CreateRequestScreen(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )
+                    // Level 1: Parent categories
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        uiState.catalog.forEach { prod ->
-                            val label = pickByLang(currentLang, prod.titleCn, prod.titleRu, prod.titleRu)
+                        FilterChip(
+                            selected = selectedParentCat == "ALL",
+                            onClick = {
+                                selectedParentCat = "ALL"
+                                selectedSubCat = "ALL"
+                            },
+                            label = { Text(stringResource(R.string.status_all), style = MaterialTheme.typography.labelSmall) }
+                        )
+                        parentCategories.forEach { (code, name) ->
                             FilterChip(
-                                selected = selectedProductId == prod.id,
+                                selected = selectedParentCat == code,
+                                onClick = {
+                                    selectedParentCat = code
+                                    selectedSubCat = "ALL"
+                                },
+                                label = { Text(name, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                    // Level 2: Subcategories inside selected parent
+                    if (selectedParentCat != "ALL" && subCategories.size > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(
+                                selected = selectedSubCat == "ALL",
+                                onClick = { selectedSubCat = "ALL" },
+                                label = { Text(stringResource(R.string.status_all), style = MaterialTheme.typography.labelSmall) }
+                            )
+                            subCategories.forEach { (scode, sname) ->
+                                FilterChip(
+                                    selected = selectedSubCat == scode,
+                                    onClick = { selectedSubCat = scode },
+                                    label = { Text(sname, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+                    // Rich product cards with thumbnail, quality badge, specs, MOQ & supplier
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        visibleProducts.forEach { prod ->
+                            val isPicked = selectedProductId == prod.id
+                            val label = pickByLang(currentLang, prod.titleCn, prod.titleRu, prod.titleRu)
+                            val specText = pickByLang(currentLang, prod.specsCn, prod.specsRu, "")
+                            val subName = pickByLang(currentLang, prod.categoryNameCn, prod.categoryNameRu, prod.categoryCode)
+                            val supplierName = pickByLang(currentLang, prod.supplierNameCn, prod.supplierNameRu, "")
+                            val moqText = "${formatQtyDisplay(prod.moq)} ${localizedUnit(currentLang, prod.unit)}"
+                            Card(
                                 onClick = {
                                     selectedProductId = prod.id
                                     itemName = label
-                                    category = prod.categoryCode.ifBlank { "TEXTILE_RAW" }
+                                    category = prod.categoryCode.ifBlank { "CAT-01-A" }
                                     unit = prod.unit.ifBlank { "kg" }
+                                    val moqFloat = prod.moq.toFloatOrNull()?.coerceIn(100f, 4500f)
+                                    if (moqFloat != null) {
+                                        range = moqFloat..(moqFloat * 2f).coerceAtMost(5000f).coerceAtLeast(moqFloat)
+                                    }
+                                    localError = null
                                 },
-                                label = { Text("$label (${prod.hsCode})", style = MaterialTheme.typography.labelSmall) }
-                            )
+                                modifier = Modifier.width(228.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = if (isPicked) BrandBlueSoft.copy(alpha = 0.25f) else CardWhite),
+                                border = BorderStroke(if (isPicked) 2.dp else 1.dp, if (isPicked) BrandBlue else CardBorder)
+                            ) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Box(modifier = Modifier.fillMaxWidth().height(104.dp)) {
+                                        ProductThumbImage(url = prod.photoUrl, modifier = Modifier.fillMaxSize())
+                                        if (prod.qualityGrade.isNotBlank()) {
+                                            Box(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                                                PillBadge(prod.qualityGrade, StatusGreenSoft, StatusGreen)
+                                            }
+                                        }
+                                    }
+                                    Text(label, color = TextMain, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (specText.isNotBlank()) {
+                                        Text(specText, color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Text("$subName · HS ${prod.hsCode}", color = BrandBlue, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("MOQ $moqText" + if (supplierName.isNotBlank()) " · $supplierName" else "", color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                     }
                 }
@@ -195,7 +367,7 @@ fun CreateRequestScreen(
                 localError = null
                 viewModel.createRequest(
                     title = itemName.trim(),
-                    categoryCode = category.ifBlank { "TEXTILE_RAW" },
+                    categoryCode = category.ifBlank { "CAT-01-A" },
                     qty = "${range.endInclusive.toInt()}.000",
                     qtyMin = "${range.start.toInt()}.000",
                     qtyMax = "${range.endInclusive.toInt()}.000",

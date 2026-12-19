@@ -116,11 +116,21 @@ data class ProductDto(
     val id: Long = 0,
     val category: Long = 1,
     @SerializedName("category_code") val categoryCode: String = "TEXTILE_RAW",
+    @SerializedName("category_name_ru") val categoryNameRu: String = "",
+    @SerializedName("category_name_cn") val categoryNameCn: String = "",
+    @SerializedName("parent_category_code") val parentCategoryCode: String = "",
+    @SerializedName("parent_category_name_ru") val parentCategoryNameRu: String = "",
+    @SerializedName("parent_category_name_cn") val parentCategoryNameCn: String = "",
+    @SerializedName("supplier_name_ru") val supplierNameRu: String = "",
+    @SerializedName("supplier_name_cn") val supplierNameCn: String = "",
     @SerializedName("title_ru") val titleRu: String = "",
     @SerializedName("title_cn") val titleCn: String = "",
     @SerializedName("hs_code") val hsCode: String = "",
     val unit: String = "kg",
     val moq: String = "100.000",
+    @SerializedName("quality_grade") val qualityGrade: String = "",
+    @SerializedName("specs_ru") val specsRu: String = "",
+    @SerializedName("specs_cn") val specsCn: String = "",
     @SerializedName("photo_url") val photoUrl: String = ""
 )
 

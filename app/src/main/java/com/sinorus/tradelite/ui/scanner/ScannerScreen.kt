@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -268,8 +269,15 @@ fun ScannerScreen(
                         value = manualCode,
                         onValueChange = { manualCode = it },
                         label = { Text(stringResource(R.string.fm5_scanner_manual_label)) },
-                        placeholder = { Text("TR-2026-0418 / 4607012345678 / DOC:1") },
+                        placeholder = { Text("TR-2026-0402 / PL-2026-0917 / DOC:1") },
                         singleLine = true,
+                        trailingIcon = {
+                            if (manualCode.isNotEmpty()) {
+                                IconButton(onClick = { manualCode = "" }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear", tint = TextMuted)
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -279,16 +287,22 @@ fun ScannerScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val quickCodes = listOfNotNull(
-                            state.orders.firstOrNull()?.number ?: "TR-2026-0418",
-                            "4607012345678",
-                            state.documents.firstOrNull()?.let { "DOC:${it.id}" } ?: "DOC:1"
+                        val firstOrderNo = state.orders.firstOrNull()?.number ?: "TR-2026-0402"
+                        val firstDocCode = state.documents.firstOrNull()?.let { "DOC:${it.id}" } ?: "DOC:1"
+                        val quickCodes = listOf(
+                            firstOrderNo to (if (lang == "zh") "订单 $firstOrderNo" else if (lang == "ru") "Заказ $firstOrderNo" else "Order $firstOrderNo"),
+                            "PL-2026-0917" to (if (lang == "zh") "运单 PL-2026-0917" else if (lang == "ru") "Партия PL-2026-0917" else "Batch PL-2026-0917"),
+                            firstDocCode to (if (lang == "zh") "单证 $firstDocCode" else if (lang == "ru") "Док. $firstDocCode" else "Doc $firstDocCode"),
+                            "4607012345678" to "EAN 4607012345678"
                         )
-                        quickCodes.forEach { sample ->
+                        quickCodes.forEach { (sample, chipLabel) ->
                             FilterChip(
                                 selected = manualCode == sample,
-                                onClick = { manualCode = sample },
-                                label = { Text(sample, fontFamily = FontFamily.Monospace) }
+                                onClick = {
+                                    manualCode = sample
+                                    viewModel.resolveBarcode(sample, state.selectedDocOrderId)
+                                },
+                                label = { Text(chipLabel, fontFamily = FontFamily.Monospace) }
                             )
                         }
                     }
@@ -309,6 +323,15 @@ fun ScannerScreen(
                     "en" -> res.titleEn.ifBlank { res.titleZh }
                     else -> res.titleZh.ifBlank { res.titleRu }
                 }
+                val localizedMatchType = when (res.matchedType.lowercase()) {
+                    "order" -> if (lang == "zh") "订单" else if (lang == "ru") "Заказ" else "Order"
+                    "shipment", "tracking" -> if (lang == "zh") "运单批次" else if (lang == "ru") "Партия" else "Shipment"
+                    "document" -> if (lang == "zh") "单证" else if (lang == "ru") "Документ" else "Document"
+                    "batch_bound" -> if (lang == "zh") "批次已绑定" else if (lang == "ru") "Партия привязана" else "Batch Bound"
+                    "order_bound" -> if (lang == "zh") "已关联订单" else if (lang == "ru") "Привязано к заказу" else "Order Bound"
+                    else -> res.matchedType.uppercase()
+                }
+                val codePrefix = if (lang == "zh") "编码：" else if (lang == "ru") "Код: " else "Code: "
                 CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -332,7 +355,7 @@ fun ScannerScreen(
                             )
                             Spacer(Modifier.weight(1f))
                             PillBadge(
-                                text = res.matchedType.uppercase(),
+                                text = localizedMatchType,
                                 bg = BrandBlueSoft,
                                 fg = BrandBlue
                             )
@@ -344,7 +367,7 @@ fun ScannerScreen(
                             color = TextMain
                         )
                         Text(
-                            text = "Code: ${res.code}" + if (res.orderNumber.isNotBlank()) " · ${res.orderNumber}" else "",
+                            text = "$codePrefix${res.code}" + if (res.orderNumber.isNotBlank()) " · ${res.orderNumber}" else "",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
                             color = TextMuted

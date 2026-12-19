@@ -230,7 +230,7 @@ fun AppNavGraph(
                 }
             }
             composable(Routes.SCANNER) {
-                ScreenSurface(color = Color.Black) {
+                ScreenSurface {
                     ScannerScreen(
                         viewModel = sharedViewModel,
                         onBack = { navController.popBackStack() },

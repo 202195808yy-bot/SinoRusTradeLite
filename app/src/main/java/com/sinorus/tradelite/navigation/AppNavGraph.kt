@@ -264,6 +264,18 @@ fun AppNavGraph(
                     SettingsAdminScreen(
                         viewModel = sharedViewModel,
                         onOpenSync = { navController.navigate(Routes.SYNC) },
+                        onQuickSwitchAccount = { email ->
+                            authViewModel.login(email, "TradeLite2026!") {
+                                sharedViewModel.refreshAll()
+                                val popped = navController.popBackStack(Routes.HOME, inclusive = false)
+                                if (!popped) {
+                                    navController.navigate(Routes.HOME) {
+                                        popUpTo(0) { inclusive = true }
+                                        launchSingleTop = true
+                                    }
+                                }
+                            }
+                        },
                         onLogout = {
                             navController.navigate(Routes.LOGIN) {
                                 popUpTo(0) { inclusive = true }

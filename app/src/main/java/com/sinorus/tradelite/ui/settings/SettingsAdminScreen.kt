@@ -50,6 +50,7 @@ import com.sinorus.tradelite.ui.TradeAppViewModel
 fun SettingsAdminScreen(
     viewModel: TradeAppViewModel,
     onOpenSync: () -> Unit,
+    onQuickSwitchAccount: (String) -> Unit = {},
     onLogout: () -> Unit
 ) {
     val context = LocalContext.current
@@ -102,6 +103,51 @@ fun SettingsAdminScreen(
                     }
                     Text(s.login, style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     Text(localizedCompany, style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                }
+            }
+        }
+
+        val demoAccounts = listOf(
+            Triple("buyer_ivan@tradelite.local", pickByLang(currentLang, "采购商 · Иван", "Закупщик · Иван", "Buyer · Ivan"), pickByLang(currentLang, "弗拉基米尔纺织", "Владимир Текстиль", "Vladimir Textile")),
+            Triple("supplier_li@tradelite.local", pickByLang(currentLang, "供应商 · 李伟", "Поставщик · Ли Вэй", "Supplier · Li Wei"), pickByLang(currentLang, "黑龙江纺织", "Хэйлунцзян Текстиль", "Heilongjiang Textile")),
+            Triple("supplier_chen@tradelite.local", pickByLang(currentLang, "供应商 · 陈敏", "Поставщик · Чэнь Минь", "Supplier · Chen Min"), pickByLang(currentLang, "深圳华创电子", "Шэньчжэнь Хуачуан", "Shenzhen Huachuang")),
+            Triple("supplier_zhang@tradelite.local", pickByLang(currentLang, "供应商 · 张强", "Поставщик · Чжан Цян", "Supplier · Zhang Qiang"), pickByLang(currentLang, "哈尔滨精密机电", "Харбин Машиностроение", "Harbin Machinery")),
+            Triple("supplier_wang@tradelite.local", pickByLang(currentLang, "供应商 · 王磊", "Поставщик · Ван Лэй", "Supplier · Wang Lei"), pickByLang(currentLang, "义乌恒通百货", "Иу Хэнтун", "Yiwu Hengtong")),
+            Triple("logistics_sergey@tradelite.local", pickByLang(currentLang, "物流 · Сергей", "Логист · Сергей", "Logistics · Sergey"), pickByLang(currentLang, "欧亚跨境物流", "ЕвразияТрансЛогистик", "EurasiaTransLogistics")),
+            Triple("customs_elena@tradelite.local", pickByLang(currentLang, "清关 · Елена", "Таможня · Елена", "Customs · Elena"), pickByLang(currentLang, "欧亚跨境物流", "ЕвразияТрансЛогистик", "EurasiaTransLogistics")),
+            Triple("finance_olga@tradelite.local", pickByLang(currentLang, "财务 · Ольга", "Финансы · Ольга", "Finance · Olga"), pickByLang(currentLang, "弗拉基米尔纺织", "Владимир Текстиль", "Vladimir Textile"))
+        )
+        CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = pickByLang(currentLang, "演示账号一键切换", "Быстрое переключение демо-аккаунта", "Quick Demo Account Switch"),
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+                Text(
+                    text = pickByLang(currentLang, "点击直接切换角色与企业，无需手动退登输密码", "Нажмите для мгновенного входа без ввода пароля", "Tap to switch role & company without re-entering password"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    demoAccounts.forEach { (email, title, comp) ->
+                        val isCurrent = session?.login.equals(email, ignoreCase = true)
+                        FilterChip(
+                            selected = isCurrent,
+                            onClick = {
+                                if (!isCurrent) onQuickSwitchAccount(email)
+                            },
+                            label = {
+                                Column(Modifier.padding(vertical = 2.dp)) {
+                                    Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(comp, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }

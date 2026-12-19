@@ -85,7 +85,10 @@ fun LoginScreen(
     val languages = listOf("zh" to "中文", "ru" to "Русский", "en" to "EN")
     val demoRoles = listOf(
         stringResource(R.string.role_r1) to "buyer_ivan@tradelite.local",
-        stringResource(R.string.role_r2) to "supplier_li@tradelite.local",
+        (if (currentLang == "zh") "R2 黑龙江纺织" else if (currentLang == "en") "R2 HLJ Textile" else "R2 Хэйлунцзян Текстиль") to "supplier_li@tradelite.local",
+        (if (currentLang == "zh") "R2 深圳华创电子" else if (currentLang == "en") "R2 SZ Huachuang" else "R2 Шэньчжэнь Хуачуан") to "supplier_chen@tradelite.local",
+        (if (currentLang == "zh") "R2 哈尔滨精密机电" else if (currentLang == "en") "R2 Harbin Machinery" else "R2 Харбин Машиностроение") to "supplier_zhang@tradelite.local",
+        (if (currentLang == "zh") "R2 义乌恒通百货" else if (currentLang == "en") "R2 Yiwu Hengtong" else "R2 Иу Хэнтун") to "supplier_wang@tradelite.local",
         stringResource(R.string.role_r3) to "logistics_sergey@tradelite.local",
         stringResource(R.string.role_r4) to "customs_elena@tradelite.local",
         stringResource(R.string.role_r5) to "finance_olga@tradelite.local",

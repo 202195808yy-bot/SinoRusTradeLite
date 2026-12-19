@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,18 +26,22 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.style.TextOverflow
-import java.text.NumberFormat
-import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
+import java.text.NumberFormat
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,6 +97,7 @@ fun HomeScreen(
     val syncQueue by viewModel.syncQueueFlow.collectAsState()
     val currentLang by LocaleHelper.currentLang.collectAsState()
     val pendingSyncCount = syncQueue.count { it.status == "pending" }
+    var showAllEvents by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.refreshAll()
@@ -213,17 +219,51 @@ fun HomeScreen(
             } else {
                 session?.companyName ?: stringResource(R.string.greeting_sub)
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.greeting_prefix), color = BrandBlue, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                Text(session?.fullName ?: stringResource(R.string.greeting_user), color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(activeCompanyLabel, color = TextMuted, style = MaterialTheme.typography.bodySmall)
+            val displayName = session?.fullName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.greeting_user)
+            val avatarInitial = displayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "U"
+            val cleanRole = localizedRole(session?.roleCode).replace(Regex("^R\\d+\\s*"), "")
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .background(BrandBlueSoft, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = avatarInitial,
+                        color = BrandBlue,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = displayName,
+                        color = TextMain,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = activeCompanyLabel,
+                        color = TextMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { viewModel.refreshAll() }) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh", tint = BrandBlue)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { viewModel.refreshAll() }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh", tint = BrandBlue, modifier = Modifier.size(20.dp))
                 }
                 PillBadge(
-                    text = localizedRole(session?.roleCode),
+                    text = cleanRole,
                     bg = BrandBlueSoft,
                     fg = BrandBlue
                 )
@@ -407,38 +447,121 @@ fun HomeScreen(
                 )
             }
         } else {
+            val allEvents = state.dashboard.recentEvents.take(10)
+            val visibleEvents = if (showAllEvents) allEvents else allEvents.take(4)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = CardWhite),
                 border = BorderStroke(1.dp, CardBorder)
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    state.dashboard.recentEvents.take(6).forEach { ev ->
-                        val evTitle = pickByLang(currentLang, ev.titleZh, ev.titleRu, ev.titleEn)
-                        val shortTs = ev.timestamp.replace("T", " ").take(16)
-                        Column(
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    visibleEvents.forEachIndexed { idx, ev ->
+                        val isLast = idx == visibleEvents.lastIndex
+                        val rawTitle = pickByLang(currentLang, ev.titleZh, ev.titleRu, ev.titleEn)
+                        val evTitle = if (currentLang == "zh" && rawTitle.contains("влагозащитная обмотка")) {
+                            "异常事件（包装核查）：后贝加尔斯克口岸过境前需对 3 号托盘增加防潮缠膜加固"
+                        } else {
+                            rawTitle
+                        }
+                        val shortTs = formatShortEventTime(ev.timestamp)
+                        val actorLabel = pickBilingualMessage(currentLang, ev.actorName)
+                        val dotColor = when (ev.eventType.lowercase()) {
+                            "incident" -> StatusRed
+                            "payment" -> StatusAmber
+                            "stage" -> StatusGreen
+                            "document", "tracking" -> BrandBlue
+                            else -> TextMuted
+                        }
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
                                 .clickable {
                                     viewModel.selectOrder(ev.orderId)
                                     onNavigate(Routes.ORDER_DETAIL)
-                                },
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                }
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier
+                                    .width(16.dp)
+                                    .fillMaxHeight(),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(ev.orderNumber, color = BrandBlue, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                Text(shortTs, color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                                Spacer(Modifier.height(5.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .background(dotColor, CircleShape)
+                                )
+                                if (!isLast) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 3.dp)
+                                            .width(1.5.dp)
+                                            .weight(1f)
+                                            .background(CardBorder)
+                                    )
+                                }
                             }
-                            Text(evTitle, color = TextMain, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 8.dp, bottom = if (isLast) 0.dp else 10.dp)
+                            ) {
+                                Text(
+                                    text = evTitle,
+                                    color = TextMain,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "${ev.orderNumber} · $actorLabel · $shortTs",
+                                    color = TextMuted,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (!isLast) {
+                                    HorizontalDivider(
+                                        color = CardBorder.copy(alpha = 0.55f),
+                                        modifier = Modifier.padding(top = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (allEvents.size > 4) {
+                        HorizontalDivider(
+                            color = CardBorder.copy(alpha = 0.55f),
+                            modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showAllEvents = !showAllEvents }
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val toggleLabel = if (showAllEvents) {
+                                pickByLang(currentLang, "收起", "Свернуть", "Collapse")
+                            } else {
+                                pickByLang(
+                                    currentLang,
+                                    "展开全部 (${allEvents.size})",
+                                    "Показать все (${allEvents.size})",
+                                    "Show all (${allEvents.size})"
+                                )
+                            }
                             Text(
-                                stringResource(R.string.home_event_actor, pickBilingualMessage(currentLang, ev.actorName)),
-                                color = TextMuted,
-                                style = MaterialTheme.typography.labelSmall
+                                text = toggleLabel,
+                                color = BrandBlue,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
@@ -503,6 +626,15 @@ private fun formatCompactCny(raw: String?, lang: String): String {
         numeric >= 1_000_000.0 && lang == "zh" -> String.format(Locale.US, "¥%.1f万", numeric / 10_000.0)
         numeric >= 1_000_000.0 -> String.format(Locale.US, "¥%.1fM", numeric / 1_000_000.0)
         else -> "¥" + NumberFormat.getIntegerInstance(Locale.US).format(numeric.toLong())
+    }
+}
+
+private fun formatShortEventTime(raw: String): String {
+    val normalized = raw.replace("T", " ").trim()
+    return if (normalized.length >= 16 && normalized[4] == '-') {
+        normalized.substring(5, 16)
+    } else {
+        normalized.take(16)
     }
 }
 

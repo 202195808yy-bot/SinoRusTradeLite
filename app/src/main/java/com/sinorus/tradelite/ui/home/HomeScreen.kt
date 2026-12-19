@@ -18,12 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.PriorityHigh
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -33,6 +30,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
+import java.text.NumberFormat
+import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,7 +53,6 @@ import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.pickTranslatedTitle
 import com.sinorus.tradelite.core.designsystem.BrandBlue
-import com.sinorus.tradelite.core.designsystem.BrandBlueBorder
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardBorder
 import com.sinorus.tradelite.core.designsystem.CardWhite
@@ -64,7 +63,6 @@ import com.sinorus.tradelite.core.designsystem.StatusAmberSoft
 import com.sinorus.tradelite.core.designsystem.StatusGreen
 import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
 import com.sinorus.tradelite.core.designsystem.StatusRed
-import com.sinorus.tradelite.core.designsystem.StatusRedBorder
 import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
@@ -279,82 +277,55 @@ fun HomeScreen(
             }
         }
 
-        // Dual KPI Cards powered by live Django GET /api/v1/trade/dashboard/
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Card(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = StatusRedSoft),
-                border = BorderStroke(1.dp, StatusRedBorder)
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${tasks.size}", color = StatusRed, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                        Box(Modifier.size(28.dp).background(StatusAmberSoft, CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.PriorityHigh, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    Text(stringResource(R.string.kpi_attention_title), color = StatusRed, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.home_kpi_rfq_stages, openRfqs.size, state.dashboard.pendingStages), color = TextMuted, style = MaterialTheme.typography.labelSmall)
-                }
-            }
-
-            Card(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = BrandBlueSoft),
-                border = BorderStroke(1.dp, BrandBlueBorder)
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${state.dashboard.activeOrders}", color = BrandBlue, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                        Box(Modifier.size(28.dp).background(Color(0xFFDBEAFE), CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Check, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    Text(stringResource(R.string.kpi_active_title), color = BrandBlue, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.home_sync_pending, pendingSyncCount), color = TextMuted, style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-
-        // FR-008 Second KPI Row: Equal-height Pending Payment Amount (commercial roles) & Expiring/Overdue Alerts
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        // FR-008 Compact Single-Row KPI Strip powered by live Django GET /api/v1/trade/dashboard/
+        val alertTotal = state.dashboard.expiringDocs + state.dashboard.overdueTasks
+        val formattedPay = formatCompactCny(state.dashboard.pendingPayments, currentLang)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = CardWhite),
+            border = BorderStroke(1.dp, CardBorder)
         ) {
-            if (canCommercial) {
-                val pendingPayLabel = state.dashboard.pendingPayments ?: "0"
-                Card(
-                    onClick = { onNavigate(Routes.PAYMENTS) },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = CardWhite),
-                    border = BorderStroke(1.dp, CardBorder)
-                ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(pendingPayLabel, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text(stringResource(R.string.kpi_pending_pay_title), color = BrandBlue, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
-                        Text(stringResource(R.string.kpi_pending_pay_sub), color = TextMuted, style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-            Card(
-                onClick = { onNavigate(Routes.DOCUMENTS) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = StatusAmberSoft),
-                border = BorderStroke(1.dp, StatusAmber.copy(alpha = 0.35f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("${state.dashboard.overdueTasks}", color = StatusAmber, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.kpi_expiring_overdue_title), color = TextMain, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        stringResource(R.string.kpi_expiring_overdue_sub, state.dashboard.expiringDocs, state.dashboard.overdueTasks),
-                        color = TextMuted,
-                        style = MaterialTheme.typography.labelSmall
+                KpiStripCell(
+                    value = "${tasks.size}",
+                    label = pickByLang(currentLang, "待处理", "Задачи", "Tasks"),
+                    valueColor = if (tasks.size > 0) StatusRed else TextMain,
+                    modifier = Modifier.weight(1f),
+                    onClick = { tasks.firstOrNull()?.onOpen?.invoke() ?: onNavigate(Routes.ORDER_DETAIL) }
+                )
+                KpiStripDivider()
+                KpiStripCell(
+                    value = "${state.dashboard.activeOrders}",
+                    label = pickByLang(currentLang, "进行中", "Заказы", "Active"),
+                    valueColor = BrandBlue,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onNavigate(Routes.ORDER_DETAIL) }
+                )
+                if (canCommercial) {
+                    KpiStripDivider()
+                    KpiStripCell(
+                        value = formattedPay,
+                        label = pickByLang(currentLang, "待付款", "К оплате", "Payable"),
+                        valueColor = TextMain,
+                        valueFontSize = 15.sp,
+                        modifier = Modifier.weight(1.25f),
+                        onClick = { onNavigate(Routes.PAYMENTS) }
                     )
                 }
+                KpiStripDivider()
+                KpiStripCell(
+                    value = "$alertTotal",
+                    label = pickByLang(currentLang, "预警", "Риски", "Alerts"),
+                    valueColor = if (alertTotal > 0) StatusAmber else TextMuted,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onNavigate(Routes.DOCUMENTS) }
+                )
             }
         }
 
@@ -475,6 +446,63 @@ fun HomeScreen(
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun KpiStripCell(
+    value: String,
+    label: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier,
+    valueFontSize: androidx.compose.ui.unit.TextUnit = 18.sp,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = valueFontSize,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = label,
+            color = TextMuted,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun KpiStripDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(26.dp)
+            .background(CardBorder)
+    )
+}
+
+private fun formatCompactCny(raw: String?, lang: String): String {
+    val numeric = raw?.replace(",", "")?.replace(" ", "")?.trim()?.toDoubleOrNull() ?: 0.0
+    if (numeric <= 0.0) return "¥0"
+    return when {
+        numeric >= 1_000_000.0 && lang == "zh" -> String.format(Locale.US, "¥%.1f万", numeric / 10_000.0)
+        numeric >= 1_000_000.0 -> String.format(Locale.US, "¥%.1fM", numeric / 1_000_000.0)
+        else -> "¥" + NumberFormat.getIntegerInstance(Locale.US).format(numeric.toLong())
     }
 }
 

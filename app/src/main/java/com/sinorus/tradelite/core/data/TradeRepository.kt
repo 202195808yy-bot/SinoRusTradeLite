@@ -11,8 +11,15 @@ import com.sinorus.tradelite.core.database.SyncLogDao
 import com.sinorus.tradelite.core.database.SyncLogEntity
 import com.sinorus.tradelite.core.database.TradeDao
 import com.sinorus.tradelite.core.network.DashboardSummaryDto
+import com.sinorus.tradelite.core.network.DocumentCompletenessDto
 import com.sinorus.tradelite.core.network.DocumentCreateBody
 import com.sinorus.tradelite.core.network.DocumentDto
+import com.sinorus.tradelite.core.network.DocumentTypeDto
+import com.sinorus.tradelite.core.network.ScanResolveRequestDto
+import com.sinorus.tradelite.core.network.ScanResolveResponseDto
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import com.sinorus.tradelite.core.network.IncidentCreateBody
 import com.sinorus.tradelite.core.network.IncidentDto
 import com.sinorus.tradelite.core.network.LoginRequestDto
@@ -213,6 +220,8 @@ class TradeRepository @Inject constructor(
         title: String,
         categoryCode: String,
         qty: String,
+        qtyMin: String? = null,
+        qtyMax: String? = null,
         unit: String,
         targetPrice: String?,
         currency: String,
@@ -223,10 +232,89 @@ class TradeRepository @Inject constructor(
         val uid = UUID.randomUUID().toString()
         val opUid = UUID.randomUUID().toString()
         val number = "RFQ-2026-${(1000..9999).random()}"
-        val qtyInt = qty.toDoubleOrNull()?.toInt() ?: 500
+        val qtyMaxInt = (qtyMax ?: qty).toDoubleOrNull()?.toInt() ?: 500
+        val qtyMinInt = (qtyMin ?: qty).toDoubleOrNull()?.toInt() ?: qtyMaxInt
         val localId = System.currentTimeMillis() % 1_000_000L + 10_000L
 
-        // 1. Offline-First: always persist RequestEntity to Room + enqueue SyncLogEntity
+        val body = RequestCreateBody(
+            clientUid = uid,
+            number = number,
+            buyer = user?.userId ?: 1L,
+            company = user?.companyId ?: 1L,
+            title = title,
+            categoryCode = categoryCode,
+            qty = qty,
+            qtyMin = qtyMin,
+            qtyMax = qtyMax,
+            unit = unit,
+            targetPrice = targetPrice,
+            currency = currency,
+            incoterms = incoterms,
+            deadline = deadline,
+            status = "open"
+        )
+        return try {
+            val res = api.createRequest(body)
+            if (res.isSuccessful && res.body() != null) {
+                val created = res.body()!!
+                tradeDao.insertRequest(
+                    RequestEntity(
+                        id = created.id,
+                        clientUid = created.clientUid,
+                        number = created.number,
+                        title = created.title,
+                        categoryCode = created.categoryCode,
+                        qtyMin = created.qtyMin?.toDoubleOrNull()?.toInt() ?: qtyMinInt,
+                        qtyMax = created.qtyMax?.toDoubleOrNull()?.toInt() ?: qtyMaxInt,
+                        unit = created.unit,
+                        currency = created.currency,
+                        incoterms = created.incoterms ?: incoterms,
+                        deadline = created.deadline ?: "",
+                        status = created.status,
+                        version = created.version
+                    )
+                )
+                syncLogDao.enqueue(
+                    SyncLogEntity(
+                        operationUid = opUid,
+                        entity = "requests",
+                        orderNumber = created.number,
+                        operation = "create",
+                        summary = "RFQ: ${created.title} ($qtyMinInt-$qtyMaxInt ${created.unit})",
+                        clientTsIso = Instant.now().toString(),
+                        status = "applied"
+                    )
+                )
+                Result.success(created)
+            } else {
+                val errDetail = extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()}")
+                if (res.code() in 400..499) {
+                    Result.failure(IllegalArgumentException(errDetail))
+                } else {
+                    persistOfflineRequest(localId, uid, opUid, number, title, categoryCode, qtyMinInt, qtyMaxInt, unit, currency, incoterms, deadline)
+                    Result.failure(IllegalStateException("$errDetail — saved to Room & sync_log"))
+                }
+            }
+        } catch (e: Exception) {
+            persistOfflineRequest(localId, uid, opUid, number, title, categoryCode, qtyMinInt, qtyMaxInt, unit, currency, incoterms, deadline)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun persistOfflineRequest(
+        localId: Long,
+        uid: String,
+        opUid: String,
+        number: String,
+        title: String,
+        categoryCode: String,
+        qtyMinInt: Int,
+        qtyMaxInt: Int,
+        unit: String,
+        currency: String,
+        incoterms: String,
+        deadline: String?
+    ) {
         tradeDao.insertRequest(
             RequestEntity(
                 id = localId,
@@ -234,8 +322,8 @@ class TradeRepository @Inject constructor(
                 number = number,
                 title = title,
                 categoryCode = categoryCode,
-                qtyMin = qtyInt,
-                qtyMax = qtyInt,
+                qtyMin = qtyMinInt,
+                qtyMax = qtyMaxInt,
                 unit = unit,
                 currency = currency,
                 incoterms = incoterms,
@@ -250,56 +338,11 @@ class TradeRepository @Inject constructor(
                 entity = "requests",
                 orderNumber = number,
                 operation = "create",
-                summary = "RFQ: $title ($qty $unit)",
+                summary = "RFQ: $title ($qtyMinInt-$qtyMaxInt $unit)",
                 clientTsIso = Instant.now().toString(),
                 status = "pending"
             )
         )
-
-        val body = RequestCreateBody(
-            clientUid = uid,
-            number = number,
-            buyer = user?.userId ?: 1L,
-            company = user?.companyId ?: 1L,
-            title = title,
-            categoryCode = categoryCode,
-            qty = qty,
-            unit = unit,
-            targetPrice = targetPrice,
-            currency = currency,
-            incoterms = incoterms,
-            deadline = deadline,
-            status = "open"
-        )
-        return try {
-            val res = api.createRequest(body)
-            if (res.isSuccessful && res.body() != null) {
-                val created = res.body()!!
-                syncLogDao.updateStatus(opUid, "applied")
-                tradeDao.insertRequest(
-                    RequestEntity(
-                        id = created.id,
-                        clientUid = created.clientUid,
-                        number = created.number,
-                        title = created.title,
-                        categoryCode = created.categoryCode,
-                        qtyMin = qtyInt,
-                        qtyMax = qtyInt,
-                        unit = created.unit,
-                        currency = created.currency,
-                        incoterms = created.incoterms ?: incoterms,
-                        deadline = created.deadline ?: "",
-                        status = created.status,
-                        version = created.version
-                    )
-                )
-                Result.success(created)
-            } else {
-                Result.failure(IllegalStateException("HTTP ${res.code()} — saved to Room & sync_log"))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
     }
 
     suspend fun compareOffers(requestId: Long): Result<List<OfferDto>> = runCatching {
@@ -489,26 +532,90 @@ class TradeRepository @Inject constructor(
         docs
     }
 
+    suspend fun fetchDocumentTypes(): Result<List<DocumentTypeDto>> = runCatching {
+        val res = api.listDocumentTypes()
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        res.body().orEmpty()
+    }
+
+    suspend fun fetchDocumentCompleteness(orderId: Long? = null): Result<DocumentCompletenessDto> = runCatching {
+        val res = api.getDocumentCompleteness(orderId)
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        res.body() ?: error("Empty completeness response")
+    }
+
+    suspend fun resolveBarcodeScan(
+        code: String,
+        orderId: Long? = null,
+        orderNumber: String = "TR-2026-0418"
+    ): Result<ScanResolveResponseDto> {
+        return try {
+            val res = api.resolveBarcode(ScanResolveRequestDto(code = code, orderId = orderId))
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else if (res.code() == 403) {
+                Result.failure(IllegalStateException("HTTP 403: 仅供应商/物流/报关代理可执行扫码核验"))
+            } else {
+                enqueueOffline("tracking_events", orderNumber, "create", "Barcode scan: $code")
+                Result.failure(IllegalStateException("HTTP ${res.code()} — 已写入离线同步队列"))
+            }
+        } catch (e: Exception) {
+            enqueueOffline("tracking_events", orderNumber, "create", "Barcode scan: $code")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun verifyDocument(docId: Long): Result<DocumentDto> = runCatching {
+        val res = api.verifyDocument(docId)
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        res.body() ?: error("Empty verify response")
+    }
+
+    suspend fun rejectDocument(docId: Long): Result<DocumentDto> = runCatching {
+        val res = api.rejectDocument(docId)
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        res.body() ?: error("Empty reject response")
+    }
+
     suspend fun uploadDocumentRecord(
         orderId: Long,
         orderNumber: String,
         typeId: Long,
-        fileName: String
+        fileName: String,
+        fileBytes: ByteArray? = null,
+        mimeType: String = "application/octet-stream",
+        expiresAt: String? = null
     ): Result<DocumentDto> {
         val userId = sessionManager.session.value?.userId ?: 1L
-        val hash = sha256("$orderNumber:$fileName:${System.currentTimeMillis()}")
-        val body = DocumentCreateBody(
-            order = orderId,
-            type = typeId,
-            fileUrl = "s3://tradelite-documents/orders/$orderNumber/$fileName",
-            fileHash = hash,
-            sizeKb = 640,
-            uploadedBy = userId
-        )
+        val hash = if (fileBytes != null) {
+            MessageDigest.getInstance("SHA-256").digest(fileBytes).joinToString("") { "%02x".format(it) }
+        } else {
+            sha256("$orderNumber:$fileName:${System.currentTimeMillis()}")
+        }
         return try {
-            val res = api.createDocument(body)
+            val res = if (fileBytes != null) {
+                val orderPart = orderId.toString().toRequestBody("text/plain".toMediaTypeOrNull())
+                val typePart = typeId.toString().toRequestBody("text/plain".toMediaTypeOrNull())
+                val expPart = expiresAt?.takeIf { it.isNotBlank() }?.toRequestBody("text/plain".toMediaTypeOrNull())
+                val fileBody = fileBytes.toRequestBody(mimeType.toMediaTypeOrNull())
+                val filePart = MultipartBody.Part.createFormData("file", fileName, fileBody)
+                api.uploadDocumentMultipart(orderPart, typePart, expPart, filePart)
+            } else {
+                val body = DocumentCreateBody(
+                    order = orderId,
+                    type = typeId,
+                    fileUrl = "s3://tradelite-documents/orders/$orderNumber/$fileName",
+                    fileHash = hash,
+                    sizeKb = 512,
+                    uploadedBy = userId,
+                    expiresAt = expiresAt?.takeIf { it.isNotBlank() }
+                )
+                api.createDocument(body)
+            }
             if (res.isSuccessful && res.body() != null) {
                 Result.success(res.body()!!)
+            } else if (res.code() == 403) {
+                Result.failure(IllegalStateException("HTTP 403: 当前角色无单证上传权限"))
             } else {
                 enqueueOffline("documents", orderNumber, "create", "Upload $fileName (SHA-256 ${hash.take(8)})")
                 Result.failure(IllegalStateException("HTTP ${res.code()} — queued offline"))

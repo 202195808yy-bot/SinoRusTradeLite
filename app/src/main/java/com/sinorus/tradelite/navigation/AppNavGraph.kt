@@ -1,6 +1,7 @@
 package com.sinorus.tradelite.navigation
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -93,13 +94,22 @@ fun AppNavGraph(
         containerColor = PageBg,
         bottomBar = {
             if (showBottomBar) {
+                val navigateTab: (String) -> Unit = { target ->
+                    if (currentRoute != target) {
+                        navController.navigate(target) {
+                            popUpTo(Routes.HOME) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                }
                 Surface(color = CardWhite, shadowElevation = 8.dp) {
                     Column {
                         HorizontalDivider(color = CardBorder, thickness = 1.dp)
                         NavigationBar(containerColor = CardWhite, tonalElevation = 0.dp) {
                             NavigationBarItem(
                                 selected = currentRoute == Routes.HOME,
-                                onClick = { navController.navigate(Routes.HOME) { launchSingleTop = true } },
+                                onClick = { navigateTab(Routes.HOME) },
                                 icon = { Icon(Icons.Outlined.CheckBox, contentDescription = null) },
                                 label = { Text(stringResource(R.string.nav_tasks)) },
                                 colors = navItemColors
@@ -107,20 +117,23 @@ fun AppNavGraph(
                             NavigationBarItem(
                                 selected = currentRoute in setOf(
                                     Routes.ORDER_DETAIL, Routes.COMPARE_OFFERS,
-                                    Routes.ORDER_CREATE, Routes.CREATE_RFQ, Routes.TRACKING
+                                    Routes.ORDER_CREATE, Routes.CREATE_RFQ,
+                                    Routes.TRACKING, Routes.DOCUMENTS, Routes.PAYMENTS
                                 ),
-                                onClick = { navController.navigate(Routes.ORDER_DETAIL) { launchSingleTop = true } },
+                                onClick = { navigateTab(Routes.ORDER_DETAIL) },
                                 icon = { Icon(Icons.Outlined.Inventory2, contentDescription = null) },
                                 label = { Text(stringResource(R.string.nav_orders)) },
                                 colors = navItemColors
                             )
                             NavigationBarItem(
                                 selected = currentRoute == Routes.CHAT,
-                                onClick = { navController.navigate(Routes.CHAT) { launchSingleTop = true } },
+                                onClick = { navigateTab(Routes.CHAT) },
                                 icon = {
                                     BadgedBox(badge = {
                                         if (msgCount > 0) {
-                                            Badge(containerColor = StatusRed, contentColor = Color.White) { Text("$msgCount") }
+                                            Badge(containerColor = StatusRed, contentColor = Color.White) {
+                                                Text(if (msgCount > 99) "99+" else "$msgCount")
+                                            }
                                         }
                                     }) {
                                         Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null)
@@ -131,7 +144,7 @@ fun AppNavGraph(
                             )
                             NavigationBarItem(
                                 selected = currentRoute in setOf(Routes.SETTINGS, Routes.SYNC),
-                                onClick = { navController.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                                onClick = { navigateTab(Routes.SETTINGS) },
                                 icon = { Icon(Icons.Outlined.GridView, contentDescription = null) },
                                 label = { Text(stringResource(R.string.nav_more)) },
                                 colors = navItemColors
@@ -148,67 +161,112 @@ fun AppNavGraph(
             modifier = Modifier.padding(innerPadding)
         ) {
             composable(Routes.LOGIN) {
-                LoginScreen(
-                    viewModel = authViewModel,
-                    onLoginSuccess = {
-                        sharedViewModel.refreshAll()
-                        navController.navigate(Routes.HOME) {
-                            popUpTo(Routes.LOGIN) { inclusive = true }
-                            launchSingleTop = true
+                ScreenSurface {
+                    LoginScreen(
+                        viewModel = authViewModel,
+                        onLoginSuccess = {
+                            sharedViewModel.refreshAll()
+                            navController.navigate(Routes.HOME) {
+                                popUpTo(Routes.LOGIN) { inclusive = true }
+                                launchSingleTop = true
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
             composable(Routes.HOME) {
-                HomeScreen(viewModel = sharedViewModel, onNavigate = { navController.navigate(it) })
+                ScreenSurface {
+                    HomeScreen(viewModel = sharedViewModel, onNavigate = { navController.navigate(it) })
+                }
             }
             composable(Routes.CREATE_RFQ) {
-                CreateRequestScreen(
-                    viewModel = sharedViewModel,
-                    onBack = { navController.popBackStack() },
-                    onNext = { navController.navigate(Routes.COMPARE_OFFERS) }
-                )
+                ScreenSurface {
+                    CreateRequestScreen(
+                        viewModel = sharedViewModel,
+                        onBack = { navController.popBackStack() },
+                        onNext = { navController.navigate(Routes.COMPARE_OFFERS) }
+                    )
+                }
             }
             composable(Routes.COMPARE_OFFERS) {
-                OfferCompareScreen(
-                    viewModel = sharedViewModel,
-                    onBack = { navController.popBackStack() },
-                    onConfirmOffer = { navController.navigate(Routes.ORDER_CREATE) }
-                )
+                ScreenSurface {
+                    OfferCompareScreen(
+                        viewModel = sharedViewModel,
+                        onBack = { navController.popBackStack() },
+                        onConfirmOffer = { navController.navigate(Routes.ORDER_CREATE) }
+                    )
+                }
             }
             composable(Routes.ORDER_CREATE) {
-                OrderCreateScreen(
-                    viewModel = sharedViewModel,
-                    onBack = { navController.popBackStack() },
-                    onSubmitted = { navController.navigate(Routes.ORDER_DETAIL) }
-                )
+                ScreenSurface {
+                    OrderCreateScreen(
+                        viewModel = sharedViewModel,
+                        onBack = { navController.popBackStack() },
+                        onSubmitted = {
+                            navController.navigate(Routes.ORDER_DETAIL) {
+                                popUpTo(Routes.HOME) { inclusive = false }
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
             }
             composable(Routes.ORDER_DETAIL) {
-                OrderDetailScreen(viewModel = sharedViewModel, onNavigate = { navController.navigate(it) })
+                ScreenSurface {
+                    OrderDetailScreen(viewModel = sharedViewModel, onNavigate = { navController.navigate(it) })
+                }
             }
             composable(Routes.SCANNER) {
-                ScannerScreen(
-                    viewModel = sharedViewModel,
-                    onBack = { navController.popBackStack() },
-                    onBound = { navController.popBackStack() }
-                )
+                ScreenSurface(color = Color.Black) {
+                    ScannerScreen(
+                        viewModel = sharedViewModel,
+                        onBack = { navController.popBackStack() },
+                        onBound = { navController.popBackStack() },
+                        onNavigate = { route -> navController.navigate(route) { launchSingleTop = true } }
+                    )
+                }
             }
-            composable(Routes.DOCUMENTS) { DocumentsScreen(viewModel = sharedViewModel) }
-            composable(Routes.TRACKING) { TrackingScreen(viewModel = sharedViewModel, onBack = { navController.popBackStack() }) }
-            composable(Routes.PAYMENTS) { PaymentsScreen(viewModel = sharedViewModel) }
-            composable(Routes.CHAT) { ChatScreen(viewModel = sharedViewModel) }
-            composable(Routes.SYNC) { OfflineSyncScreen(viewModel = sharedViewModel, onBack = { navController.popBackStack() }) }
+            composable(Routes.DOCUMENTS) {
+                ScreenSurface {
+                    DocumentsScreen(
+                        viewModel = sharedViewModel,
+                        onNavigate = { route -> navController.navigate(route) { launchSingleTop = true } }
+                    )
+                }
+            }
+            composable(Routes.TRACKING) {
+                ScreenSurface { TrackingScreen(viewModel = sharedViewModel, onBack = { navController.popBackStack() }) }
+            }
+            composable(Routes.PAYMENTS) {
+                ScreenSurface { PaymentsScreen(viewModel = sharedViewModel) }
+            }
+            composable(Routes.CHAT) {
+                ScreenSurface { ChatScreen(viewModel = sharedViewModel) }
+            }
+            composable(Routes.SYNC) {
+                ScreenSurface { OfflineSyncScreen(viewModel = sharedViewModel, onBack = { navController.popBackStack() }) }
+            }
             composable(Routes.SETTINGS) {
-                SettingsAdminScreen(
-                    viewModel = sharedViewModel,
-                    onOpenSync = { navController.navigate(Routes.SYNC) },
-                    onLogout = {
-                        navController.navigate(Routes.LOGIN) {
-                            popUpTo(0) { inclusive = true }
+                ScreenSurface {
+                    SettingsAdminScreen(
+                        viewModel = sharedViewModel,
+                        onOpenSync = { navController.navigate(Routes.SYNC) },
+                        onLogout = {
+                            navController.navigate(Routes.LOGIN) {
+                                popUpTo(0) { inclusive = true }
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun ScreenSurface(
+    color: Color = PageBg,
+    content: @Composable () -> Unit
+) {
+    Surface(modifier = Modifier.fillMaxSize(), color = color, content = content)
 }

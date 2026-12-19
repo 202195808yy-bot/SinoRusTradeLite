@@ -43,6 +43,7 @@ import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.localizedStage
 import com.sinorus.tradelite.core.localizedStatus
 import com.sinorus.tradelite.core.pickByLang
+import com.sinorus.tradelite.core.pickTranslatedTitle
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CleanWhiteCard
@@ -90,6 +91,7 @@ fun OrderDetailScreen(
         val matchesQuery = q.isEmpty() ||
             ord.number.lowercase().contains(q) ||
             (ord.requestTitle ?: "").lowercase().contains(q) ||
+            (ord.requestTitleTranslated ?: "").lowercase().contains(q) ||
             (ord.supplierCompanyCn ?: "").lowercase().contains(q) ||
             (ord.supplierCompanyRu ?: "").lowercase().contains(q) ||
             (ord.buyerCompanyCn ?: "").lowercase().contains(q) ||
@@ -258,7 +260,8 @@ fun OrderDetailScreen(
             val itemQtyText = if (!ord.requestQty.isNullOrBlank()) " · ${ord.requestQty} ${ord.requestUnit ?: ""}" else ""
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${ord.requestTitle ?: ord.number}$itemQtyText", fontWeight = FontWeight.Bold, color = TextMain)
+                    val displayTitle = pickTranslatedTitle(currentLang, ord.requestTitle, ord.requestTitleTranslated, ord.number)
+                    Text("$displayTitle$itemQtyText", fontWeight = FontWeight.Bold, color = TextMain)
                     Text(
                         text = stringResource(R.string.order_supplier_label, pickByLang(currentLang, ord.supplierCompanyCn, ord.supplierCompanyRu)),
                         style = MaterialTheme.typography.bodySmall,
@@ -296,7 +299,9 @@ fun OrderDetailScreen(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            AssistChip(onClick = { onNavigate(Routes.SCANNER) }, label = { Text(stringResource(R.string.order_chip_scan), maxLines = 1) })
+            if (roleCode in setOf("supplier", "logistics", "customs")) {
+                AssistChip(onClick = { onNavigate(Routes.SCANNER) }, label = { Text(stringResource(R.string.order_chip_scan), maxLines = 1) })
+            }
             AssistChip(onClick = { onNavigate(Routes.TRACKING) }, label = { Text(stringResource(R.string.order_chip_track), maxLines = 1) })
             AssistChip(onClick = { onNavigate(Routes.DOCUMENTS) }, label = { Text(stringResource(R.string.order_chip_docs), maxLines = 1) })
             if (canCommercial) {
@@ -488,7 +493,7 @@ fun OrderDetailScreen(
                                     value = incItem,
                                     onValueChange = { incItem = it },
                                     label = { Text(stringResource(R.string.incident_item_label)) },
-                                    placeholder = { Text(activeOrder.requestTitle ?: activeOrder.number) },
+                                    placeholder = { Text(pickTranslatedTitle(currentLang, activeOrder.requestTitle, activeOrder.requestTitleTranslated, activeOrder.number)) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -513,7 +518,7 @@ fun OrderDetailScreen(
                                                 incidentType = incType,
                                                 description = incDesc,
                                                 photoUrl = incPhoto,
-                                                affectedItem = incItem.ifBlank { activeOrder.requestTitle ?: activeOrder.number }
+                                                affectedItem = incItem.ifBlank { pickTranslatedTitle(currentLang, activeOrder.requestTitle, activeOrder.requestTitleTranslated, activeOrder.number) }
                                             )
                                             incDesc = ""
                                             incPhoto = ""

@@ -1,10 +1,14 @@
 package com.sinorus.tradelite.core.network
 
 import com.google.gson.annotations.SerializedName
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Multipart
 import retrofit2.http.POST
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -140,8 +144,11 @@ data class RequestDto(
     @SerializedName("company_name_ru") val companyNameRu: String? = null,
     @SerializedName("company_name_cn") val companyNameCn: String? = null,
     val title: String = "",
+    @SerializedName("title_translated") val titleTranslated: String? = null,
     @SerializedName("category_code") val categoryCode: String = "TEXTILE_RAW",
     val qty: String = "1.000",
+    @SerializedName("qty_min") val qtyMin: String? = null,
+    @SerializedName("qty_max") val qtyMax: String? = null,
     val unit: String = "т",
     @SerializedName("target_price") val targetPrice: String? = null,
     val currency: String = "CNY",
@@ -160,6 +167,8 @@ data class RequestCreateBody(
     val title: String,
     @SerializedName("category_code") val categoryCode: String,
     val qty: String,
+    @SerializedName("qty_min") val qtyMin: String? = null,
+    @SerializedName("qty_max") val qtyMax: String? = null,
     val unit: String,
     @SerializedName("target_price") val targetPrice: String?,
     val currency: String,
@@ -214,6 +223,7 @@ data class OrderDto(
     @SerializedName("buyer_company_ru") val buyerCompanyRu: String? = null,
     @SerializedName("buyer_company_cn") val buyerCompanyCn: String? = null,
     @SerializedName("request_title") val requestTitle: String? = null,
+    @SerializedName("request_title_translated") val requestTitleTranslated: String? = null,
     @SerializedName("request_qty") val requestQty: String? = null,
     @SerializedName("request_unit") val requestUnit: String? = null,
     @SerializedName("total_amount") val totalAmount: String,
@@ -280,6 +290,14 @@ data class ShipmentDto(
     val events: List<TrackingEventDto> = emptyList()
 )
 
+data class DocumentTypeDto(
+    val id: Long,
+    val code: String = "",
+    @SerializedName("name_ru") val nameRu: String = "",
+    @SerializedName("name_cn") val nameCn: String = "",
+    @SerializedName("is_required") val isRequired: Boolean = true
+)
+
 data class DocumentDto(
     val id: Long,
     val order: Long,
@@ -288,11 +306,17 @@ data class DocumentDto(
     @SerializedName("type_code") val typeCode: String? = null,
     @SerializedName("type_name_ru") val typeNameRu: String? = null,
     @SerializedName("type_name_cn") val typeNameCn: String? = null,
+    @SerializedName("is_required") val isRequired: Boolean = true,
     @SerializedName("file_url") val fileUrl: String = "",
+    @SerializedName("download_url") val downloadUrl: String = "",
     @SerializedName("file_hash") val fileHash: String = "",
     @SerializedName("size_kb") val sizeKb: Int = 0,
     val status: String = "uploaded",
-    @SerializedName("expires_at") val expiresAt: String? = null
+    @SerializedName("expires_at") val expiresAt: String? = null,
+    @SerializedName("days_until_expiry") val daysUntilExpiry: Int? = null,
+    @SerializedName("is_expiring_soon") val isExpiringSoon: Boolean = false,
+    @SerializedName("is_expired") val isExpired: Boolean = false,
+    @SerializedName("verified_by_name") val verifiedByName: String? = null
 )
 
 data class DocumentCreateBody(
@@ -302,7 +326,47 @@ data class DocumentCreateBody(
     @SerializedName("file_hash") val fileHash: String,
     @SerializedName("size_kb") val sizeKb: Int,
     @SerializedName("uploaded_by") val uploadedBy: Long,
-    val status: String = "uploaded"
+    val status: String = "uploaded",
+    @SerializedName("expires_at") val expiresAt: String? = null
+)
+
+data class CompletenessItemDto(
+    @SerializedName("doc_type_id") val docTypeId: Long,
+    val code: String = "",
+    @SerializedName("name_ru") val nameRu: String = "",
+    @SerializedName("name_cn") val nameCn: String = "",
+    @SerializedName("is_required") val isRequired: Boolean = true,
+    val status: String = "missing",
+    @SerializedName("document_id") val documentId: Long? = null,
+    @SerializedName("expires_at") val expiresAt: String? = null
+)
+
+data class DocumentCompletenessDto(
+    @SerializedName("order_id") val orderId: Long? = null,
+    @SerializedName("order_number") val orderNumber: String = "",
+    @SerializedName("required_count") val requiredCount: Int = 0,
+    @SerializedName("uploaded_count") val uploadedCount: Int = 0,
+    @SerializedName("verified_count") val verifiedCount: Int = 0,
+    @SerializedName("missing_count") val missingCount: Int = 0,
+    @SerializedName("completion_pct") val completionPct: Int = 0,
+    val items: List<CompletenessItemDto> = emptyList()
+)
+
+data class ScanResolveRequestDto(
+    val code: String,
+    @SerializedName("order_id") val orderId: Long? = null
+)
+
+data class ScanResolveResponseDto(
+    @SerializedName("matched_type") val matchedType: String = "",
+    @SerializedName("target_route") val targetRoute: String = "documents",
+    @SerializedName("target_id") val targetId: Long = 0,
+    @SerializedName("order_id") val orderId: Long? = null,
+    @SerializedName("order_number") val orderNumber: String = "",
+    @SerializedName("title_zh") val titleZh: String = "",
+    @SerializedName("title_ru") val titleRu: String = "",
+    @SerializedName("title_en") val titleEn: String = "",
+    val code: String = ""
 )
 
 data class PaymentDto(
@@ -461,8 +525,32 @@ interface TradeLiteApi {
     @GET("api/v1/documents/")
     suspend fun listDocuments(@Query("order") orderId: Long? = null): Response<PaginatedResponse<DocumentDto>>
 
+    @GET("api/v1/documents/types/")
+    suspend fun listDocumentTypes(): Response<List<DocumentTypeDto>>
+
+    @GET("api/v1/documents/completeness/")
+    suspend fun getDocumentCompleteness(@Query("order") orderId: Long? = null): Response<DocumentCompletenessDto>
+
     @POST("api/v1/documents/upload/")
     suspend fun createDocument(@Body body: DocumentCreateBody): Response<DocumentDto>
+
+    @Multipart
+    @POST("api/v1/documents/upload/")
+    suspend fun uploadDocumentMultipart(
+        @Part("order") order: RequestBody,
+        @Part("doc_type") docType: RequestBody,
+        @Part("expires_at") expiresAt: RequestBody?,
+        @Part file: MultipartBody.Part
+    ): Response<DocumentDto>
+
+    @POST("api/v1/documents/{id}/verify/")
+    suspend fun verifyDocument(@Path("id") docId: Long): Response<DocumentDto>
+
+    @POST("api/v1/documents/{id}/reject/")
+    suspend fun rejectDocument(@Path("id") docId: Long): Response<DocumentDto>
+
+    @POST("api/v1/documents/scan_resolve/")
+    suspend fun resolveBarcode(@Body body: ScanResolveRequestDto): Response<ScanResolveResponseDto>
 
     @GET("api/v1/payments/")
     suspend fun listPayments(@Query("order") orderId: Long? = null): Response<PaginatedResponse<PaymentDto>>

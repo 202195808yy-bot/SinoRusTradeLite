@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.localizedRole
+import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
@@ -68,7 +69,31 @@ fun SettingsAdminScreen(
     ) {
         Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = TextMain)
 
+        state.bannerMessage?.let { msg ->
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StatusGreenSoft,
+                modifier = Modifier.fillMaxWidth().clickable { viewModel.clearBanner() }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        pickBilingualMessage(currentLang, msg),
+                        color = StatusGreen,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text("✕", color = StatusGreen, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+
         session?.let { s ->
+            val activeOrg = state.organizations.firstOrNull { it.isActive }
+            val localizedCompany = activeOrg?.let { pickByLang(currentLang, it.nameCn, it.nameRu, it.nameRu) } ?: s.companyName
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -76,7 +101,7 @@ fun SettingsAdminScreen(
                         PillBadge(localizedRole(s.roleCode), BrandBlueSoft, BrandBlue)
                     }
                     Text(s.login, style = MaterialTheme.typography.bodySmall, color = TextMuted)
-                    Text(s.companyName, style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                    Text(localizedCompany, style = MaterialTheme.typography.bodySmall, color = TextMuted)
                 }
             }
         }
@@ -85,11 +110,6 @@ fun SettingsAdminScreen(
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.org_switch_title), fontWeight = FontWeight.SemiBold, color = TextMain)
-                    state.bannerMessage?.let { msg ->
-                        Surface(shape = RoundedCornerShape(8.dp), color = StatusGreenSoft, modifier = Modifier.fillMaxWidth()) {
-                            Text(msg, color = StatusGreen, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(8.dp))
-                        }
-                    }
                     state.organizations.forEach { org ->
                         val orgName = pickByLang(currentLang, org.nameCn, org.nameRu, org.nameRu)
                         Surface(
@@ -153,7 +173,13 @@ fun SettingsAdminScreen(
                     languages.forEach { (code, label) ->
                         FilterChip(
                             selected = currentLang == code,
-                            onClick = { if (currentLang != code) LocaleHelper.setLanguage(context, code) },
+                            onClick = {
+                                if (currentLang != code) {
+                                    viewModel.clearBanner()
+                                    LocaleHelper.setLanguage(context, code)
+                                    viewModel.refreshAll()
+                                }
+                            },
                             label = { Text(label) }
                         )
                     }

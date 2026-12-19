@@ -1,5 +1,6 @@
 package com.sinorus.tradelite.ui.auth
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,7 +23,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.PeopleOutline
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -52,6 +57,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.localizedRole
+import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardBorder
@@ -78,26 +84,28 @@ fun LoginScreen(
 
     val languages = listOf("zh" to "中文", "ru" to "Русский", "en" to "EN")
     val demoRoles = listOf(
-        stringResource(R.string.role_r1) to "buyer_ivan",
-        stringResource(R.string.role_r2) to "supplier_li",
-        stringResource(R.string.role_r3) to "logistics_sergey",
-        stringResource(R.string.role_r4) to "customs_elena",
-        stringResource(R.string.role_r5) to "finance_olga",
-        stringResource(R.string.role_r6) to "admin_yao"
+        stringResource(R.string.role_r1) to "buyer_ivan@tradelite.local",
+        stringResource(R.string.role_r2) to "supplier_li@tradelite.local",
+        stringResource(R.string.role_r3) to "logistics_sergey@tradelite.local",
+        stringResource(R.string.role_r4) to "customs_elena@tradelite.local",
+        stringResource(R.string.role_r5) to "finance_olga@tradelite.local",
+        stringResource(R.string.role_r6) to "admin_yao@tradelite.local"
     )
 
-    var email by remember { mutableStateOf("buyer_ivan") }
+    var email by remember { mutableStateOf("buyer_ivan@tradelite.local") }
     var password by remember { mutableStateOf("TradeLite2026!") }
     var otpCode by remember { mutableStateOf("") }
     var useOtpMode by remember { mutableStateOf(false) }
     var serverUrl by remember(savedBaseUrl) { mutableStateOf(savedBaseUrl) }
+    var showDemoAccounts by remember { mutableStateOf(false) }
+    var showServerConfig by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -130,53 +138,42 @@ fun LoginScreen(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(20.dp))
 
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(16.dp),
             color = BrandBlue,
-            shadowElevation = 4.dp,
-            modifier = Modifier.size(56.dp)
+            shadowElevation = 3.dp,
+            modifier = Modifier.size(48.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Language, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+                Icon(Icons.Outlined.Language, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Text("SinoRus TradeLite", color = TextMain, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(2.dp))
         Text(
             text = stringResource(R.string.login_subtitle),
             color = TextMuted,
             style = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(6.dp))
-        PillBadge(stringResource(R.string.login_badge), BrandBlueSoft, BrandBlue)
-        Spacer(Modifier.height(12.dp))
-
-        // Quick RBAC demo account selector
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            demoRoles.forEach { (label, loginAddr) ->
-                FilterChip(
-                    selected = email == loginAddr,
-                    onClick = {
-                        email = loginAddr
-                        password = "TradeLite2026!"
-                    },
-                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
-                )
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(20.dp))
 
         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.login_card_title), color = TextMain, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(stringResource(R.string.login_card_title), color = TextMain, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (uiState.isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                }
 
                 // Password / One-Time Code (OTP) mode switcher
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,50 +245,16 @@ fun LoginScreen(
                     style = MaterialTheme.typography.labelSmall
                 )
 
-                // Django Server URL configuration for Emulator (10.0.2.2) or LAN IP
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = {
-                        serverUrl = it
-                        viewModel.updateBaseUrl(it)
-                    },
-                    label = { Text(stringResource(R.string.server_url_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.updateBaseUrl(serverUrl)
-                            viewModel.checkServerHealth()
-                        },
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Outlined.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(stringResource(R.string.ping_api_btn), style = MaterialTheme.typography.labelMedium)
-                    }
-                    if (uiState.isLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                    }
-                }
-
-                uiState.healthStatus?.let { ok ->
-                    PillBadge(ok, StatusGreenSoft, StatusGreen)
-                }
                 uiState.otpInfo?.let { info ->
+                    val displayInfo = pickBilingualMessage(currentLang, info)
                     Surface(shape = RoundedCornerShape(10.dp), color = StatusGreenSoft, modifier = Modifier.fillMaxWidth()) {
-                        Text(info, color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                        Text(displayInfo, color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
                     }
                 }
                 uiState.error?.let { err ->
+                    val displayErr = pickBilingualMessage(currentLang, err)
                     Surface(shape = RoundedCornerShape(10.dp), color = StatusRedSoft, modifier = Modifier.fillMaxWidth()) {
-                        Text(err, color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                        Text(displayErr, color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
                     }
                 }
 
@@ -313,7 +276,7 @@ fun LoginScreen(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
 
         CleanWhiteCard(
             modifier = Modifier.fillMaxWidth(),
@@ -337,7 +300,117 @@ fun LoginScreen(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
+
+        // Collapsible utility row for Demo Accounts & Server Settings (keeps primary screen uncluttered)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = showDemoAccounts,
+                onClick = {
+                    showDemoAccounts = !showDemoAccounts
+                    if (showDemoAccounts) showServerConfig = false
+                },
+                leadingIcon = { Icon(Icons.Outlined.PeopleOutline, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                trailingIcon = {
+                    Icon(
+                        if (showDemoAccounts) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text(stringResource(R.string.login_demo_accounts), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.weight(1f)
+            )
+            FilterChip(
+                selected = showServerConfig,
+                onClick = {
+                    showServerConfig = !showServerConfig
+                    if (showServerConfig) showDemoAccounts = false
+                },
+                leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                trailingIcon = {
+                    Icon(
+                        if (showServerConfig) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text(stringResource(R.string.login_server_settings), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        AnimatedVisibility(visible = showDemoAccounts) {
+            CleanWhiteCard(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    demoRoles.forEach { (label, loginAddr) ->
+                        FilterChip(
+                            selected = email == loginAddr,
+                            onClick = {
+                                email = loginAddr
+                                password = "TradeLite2026!"
+                            },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = showServerConfig) {
+            CleanWhiteCard(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = serverUrl,
+                        onValueChange = {
+                            serverUrl = it
+                            viewModel.updateBaseUrl(it)
+                        },
+                        label = { Text(stringResource(R.string.server_url_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.updateBaseUrl(serverUrl)
+                            viewModel.checkServerHealth()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Outlined.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(stringResource(R.string.ping_api_btn), style = MaterialTheme.typography.labelMedium)
+                    }
+                    uiState.healthStatus?.let { ok ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = StatusGreenSoft,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = ok,
+                                color = StatusGreen,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
         Text(
             text = stringResource(R.string.login_version),
             color = TextMuted,

@@ -2,10 +2,14 @@ package com.sinorus.tradelite.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.data.TradeRepository
 import com.sinorus.tradelite.core.database.SyncLogEntity
 import com.sinorus.tradelite.core.network.DashboardSummaryDto
+import com.sinorus.tradelite.core.network.DocumentCompletenessDto
 import com.sinorus.tradelite.core.network.DocumentDto
+import com.sinorus.tradelite.core.network.DocumentTypeDto
+import com.sinorus.tradelite.core.network.ScanResolveResponseDto
 import com.sinorus.tradelite.core.network.IncidentDto
 import com.sinorus.tradelite.core.network.MessageThreadDto
 import com.sinorus.tradelite.core.network.OfferDto
@@ -43,6 +47,10 @@ data class TradeUiState(
     val incidents: List<IncidentDto> = emptyList(),
     val shipments: List<ShipmentDto> = emptyList(),
     val documents: List<DocumentDto> = emptyList(),
+    val documentTypes: List<DocumentTypeDto> = emptyList(),
+    val completeness: DocumentCompletenessDto? = null,
+    val selectedDocOrderId: Long? = null,
+    val lastScanResult: ScanResolveResponseDto? = null,
     val payments: List<PaymentDto> = emptyList(),
     val threads: List<MessageThreadDto> = emptyList(),
     val organizations: List<OrganizationDto> = emptyList(),
@@ -63,7 +71,15 @@ class TradeAppViewModel @Inject constructor(
     val uiState: StateFlow<TradeUiState> = _uiState.asStateFlow()
 
     init {
-        refreshAll()
+        if (repo.sessionFlow.value != null) {
+            refreshAll()
+        }
+    }
+
+    private fun tr(zh: String, ru: String, en: String): String = when (LocaleHelper.currentLang.value) {
+        "ru" -> ru
+        "en" -> en
+        else -> zh
     }
 
     fun clearBanner() {
@@ -77,6 +93,7 @@ class TradeAppViewModel @Inject constructor(
 
     fun logout() {
         repo.logout()
+        _uiState.value = TradeUiState()
     }
 
     fun refreshAll() {
@@ -89,6 +106,9 @@ class TradeAppViewModel @Inject constructor(
             val incRes = repo.fetchIncidents()
             val shipRes = repo.fetchShipments()
             val docRes = repo.fetchDocuments()
+            val docTypesRes = repo.fetchDocumentTypes()
+            val targetDocOrder = _uiState.value.selectedDocOrderId ?: ordRes.getOrNull()?.firstOrNull()?.id
+            val compRes = repo.fetchDocumentCompleteness(targetDocOrder)
             val payRes = repo.fetchPayments()
             val thrRes = repo.fetchThreads()
             val orgRes = repo.fetchOrganizations()
@@ -117,6 +137,9 @@ class TradeAppViewModel @Inject constructor(
                     incidents = incRes.getOrDefault(it.incidents),
                     shipments = shipRes.getOrDefault(it.shipments),
                     documents = docRes.getOrDefault(it.documents),
+                    documentTypes = docTypesRes.getOrDefault(it.documentTypes),
+                    completeness = compRes.getOrNull() ?: it.completeness,
+                    selectedDocOrderId = targetDocOrder ?: it.selectedDocOrderId,
                     payments = payRes.getOrDefault(it.payments),
                     threads = thrRes.getOrDefault(it.threads),
                     organizations = orgData?.organizations ?: it.organizations,
@@ -159,7 +182,7 @@ class TradeAppViewModel @Inject constructor(
                     it.copy(
                         isLoading = false,
                         offers = offers,
-                        bannerMessage = "Offer submitted / 报价单已提交 (${it.activeRequestId ?: requestId})"
+                        bannerMessage = tr("报价单已提交 (#${it.activeRequestId ?: requestId})", "Коммерческое предложение отправлено (#${it.activeRequestId ?: requestId})", "Offer submitted (#${it.activeRequestId ?: requestId})")
                     )
                 }
                 refreshAll()
@@ -178,7 +201,7 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message ?: "Switch organization failed") }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message ?: tr("切换企业失败", "Не удалось сменить организацию", "Switch organization failed")) }
                 }
         }
     }
@@ -187,6 +210,8 @@ class TradeAppViewModel @Inject constructor(
         title: String,
         categoryCode: String,
         qty: String,
+        qtyMin: String? = null,
+        qtyMax: String? = null,
         unit: String,
         targetPrice: String?,
         currency: String,
@@ -196,15 +221,25 @@ class TradeAppViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            repo.createRequest(title, categoryCode, qty, unit, targetPrice, currency, incoterms, deadline)
+            repo.createRequest(title, categoryCode, qty, qtyMin, qtyMax, unit, targetPrice, currency, incoterms, deadline)
                 .onSuccess { created ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "RFQ ${created.number} created on Django API") }
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            activeRequestId = created.id,
+                            bannerMessage = tr("询价单 ${created.number} 已创建", "Запрос КП ${created.number} создан", "RFQ ${created.number} created")
+                        )
+                    }
                     refreshAll()
                     onDone()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Saved to offline queue (${err.message})") }
-                    onDone()
+                    if (err is IllegalArgumentException) {
+                        _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                    } else {
+                        _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已存入离线队列（${err.message}）", "Сохранено в офлайн-очередь (${err.message})", "Saved to offline queue (${err.message})")) }
+                        onDone()
+                    }
                 }
         }
     }
@@ -230,7 +265,7 @@ class TradeAppViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             lastSignatureSha256 = signatureSha256,
-                            bannerMessage = "Order ${order.number} signed (SHA-256 ${signatureSha256.take(12)})"
+                            bannerMessage = tr("订单 ${order.number} 已签署（SHA-256 ${signatureSha256.take(12)}）", "Заказ ${order.number} подписан (SHA-256 ${signatureSha256.take(12)})", "Order ${order.number} signed (SHA-256 ${signatureSha256.take(12)})")
                         )
                     }
                     refreshAll()
@@ -258,7 +293,7 @@ class TradeAppViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repo.completeStage(orderId, orderNumber, stageCode, actualDate, note, photoUrl)
                 .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Этап $stageCode выполнен / 阶段 $stageCode 已完成") }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("阶段 $stageCode 已完成", "Этап $stageCode выполнен", "Stage $stageCode completed")) }
                     refreshAll()
                 }
                 .onFailure { err ->
@@ -279,7 +314,7 @@ class TradeAppViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repo.createShipment(orderId, vehicleNo, trackingNo, departureDate, shippedQty, docRef)
                 .onSuccess { shp ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Партия ${shp.number} отгружена / 批次 ${shp.number} 已发货") }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("批次 ${shp.number} 已发货", "Партия ${shp.number} отгружена", "Shipment ${shp.number} dispatched")) }
                     refreshAll()
                 }
                 .onFailure { err ->
@@ -299,7 +334,7 @@ class TradeAppViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repo.createIncident(orderId, incidentType, description, photoUrl, affectedItem)
                 .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Инцидент зарегистрирован / 异常事件已登记并通知负责人") }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("异常事件已登记并通知负责人", "Инцидент зарегистрирован, ответственный уведомлён", "Incident reported & responsible notified")) }
                     refreshAll()
                 }
                 .onFailure { err ->
@@ -313,11 +348,11 @@ class TradeAppViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repo.addTrackingEvent(shipmentId, orderNumber, location, statusCode)
                 .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Tracking event recorded") }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("物流节点已更新", "Событие отслеживания записано", "Tracking event recorded")) }
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Queued offline: ${err.message}") }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已加入离线队列：${err.message}", "В офлайн-очереди: ${err.message}", "Queued offline: ${err.message}")) }
                 }
         }
     }
@@ -333,22 +368,98 @@ class TradeAppViewModel @Inject constructor(
                     onDone()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Queued offline: ${err.message}") }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已加入离线队列：${err.message}", "В офлайн-очереди: ${err.message}", "Queued offline: ${err.message}")) }
                     onDone()
                 }
         }
     }
 
-    fun uploadDocument(orderId: Long, orderNumber: String, typeId: Long, fileName: String) {
+    fun selectDocOrder(orderId: Long) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            repo.uploadDocumentRecord(orderId, orderNumber, typeId, fileName)
-                .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Document $fileName uploaded (SHA-256)") }
+            _uiState.update { it.copy(selectedDocOrderId = orderId, isLoading = true) }
+            val compRes = repo.fetchDocumentCompleteness(orderId)
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    selectedDocOrderId = orderId,
+                    completeness = compRes.getOrNull() ?: it.completeness
+                )
+            }
+        }
+    }
+
+    fun uploadDocument(
+        orderId: Long,
+        orderNumber: String,
+        typeId: Long,
+        fileName: String,
+        fileBytes: ByteArray? = null,
+        mimeType: String = "application/octet-stream",
+        expiresAt: String? = null,
+        onUploaded: (DocumentDto) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.uploadDocumentRecord(orderId, orderNumber, typeId, fileName, fileBytes, mimeType, expiresAt)
+                .onSuccess { doc ->
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("单证 $fileName 已上传（SHA-256 ${doc.fileHash.take(8)}）", "Документ $fileName загружен (SHA-256 ${doc.fileHash.take(8)})", "Document $fileName uploaded (SHA-256 ${doc.fileHash.take(8)})")) }
+                    onUploaded(doc)
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Queued offline: ${err.message}") }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = err.message ?: tr("已加入离线队列", "Добавлено в офлайн-очередь", "Queued offline")) }
+                }
+        }
+    }
+
+    fun verifyDocument(docId: Long) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.verifyDocument(docId)
+                .onSuccess {
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("单证 #$docId 已核验通过", "Документ #$docId проверен", "Document #$docId verified")) }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                }
+        }
+    }
+
+    fun rejectDocument(docId: Long) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.rejectDocument(docId)
+                .onSuccess {
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("单证 #$docId 已退回", "Документ #$docId отклонён", "Document #$docId rejected")) }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                }
+        }
+    }
+
+    fun resolveBarcode(code: String, orderId: Long? = null, onResolved: (ScanResolveResponseDto) -> Unit = {}) {
+        val targetOrder = _uiState.value.orders.firstOrNull { it.id == orderId } ?: _uiState.value.orders.firstOrNull()
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.resolveBarcodeScan(code, targetOrder?.id, targetOrder?.number ?: "TR-2026-0418")
+                .onSuccess { res ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            lastScanResult = res,
+                            selectedOrderId = res.orderId ?: it.selectedOrderId,
+                            selectedDocOrderId = res.orderId ?: it.selectedDocOrderId,
+                            bannerMessage = tr(res.titleZh.ifBlank { res.titleRu }, res.titleRu.ifBlank { res.titleZh }, res.titleEn.ifBlank { res.titleZh })
+                        )
+                    }
+                    refreshAll()
+                    onResolved(res)
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = err.message ?: tr("已存入离线队列", "Сохранено в офлайн-очередь", "Saved to offline queue")) }
                 }
         }
     }
@@ -358,11 +469,11 @@ class TradeAppViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true) }
             repo.confirmPayment(paymentId, orderNumber, bankRef)
                 .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Payment confirmed ($bankRef)") }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("收款已确认（$bankRef）", "Платёж подтверждён ($bankRef)", "Payment confirmed ($bankRef)")) }
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Queued offline: ${err.message}") }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已加入离线队列：${err.message}", "В офлайн-очереди: ${err.message}", "Queued offline: ${err.message}")) }
                 }
         }
     }
@@ -373,11 +484,11 @@ class TradeAppViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true) }
             repo.sendMessage(threadId, text.trim(), srcLang, dstLang)
                 .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Message sent & translated") }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("消息已发送并完成翻译", "Сообщение отправлено и переведено", "Message sent & translated")) }
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = "Queued offline: ${err.message}") }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已加入离线队列：${err.message}", "В офлайн-очереди: ${err.message}", "Queued offline: ${err.message}")) }
                 }
         }
     }
@@ -391,7 +502,7 @@ class TradeAppViewModel @Inject constructor(
                 operation = "update",
                 summary = "Checkpoint scan at Zabaikalsk (offline queue test)"
             )
-            _uiState.update { it.copy(bannerMessage = "Added operation to Room sync_log") }
+            _uiState.update { it.copy(bannerMessage = tr("已写入本地离线同步队列", "Операция добавлена в локальную очередь синхронизации", "Added operation to offline sync queue")) }
         }
     }
 
@@ -404,7 +515,7 @@ class TradeAppViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             isOnline = true,
-                            bannerMessage = "Batch sync complete: $count applied"
+                            bannerMessage = tr("离线批量同步完成：已同步 $count 条", "Синхронизация завершена: применено $count", "Batch sync complete: $count applied")
                         )
                     }
                     refreshAll()
@@ -414,7 +525,7 @@ class TradeAppViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             isOnline = false,
-                            errorMessage = "Sync failed: ${err.message}"
+                            errorMessage = tr("同步失败：${err.message}", "Ошибка синхронизации: ${err.message}", "Sync failed: ${err.message}")
                         )
                     }
                 }

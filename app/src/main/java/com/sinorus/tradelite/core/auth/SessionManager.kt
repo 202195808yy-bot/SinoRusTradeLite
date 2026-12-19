@@ -107,8 +107,9 @@ class SessionManager @Inject constructor(
     fun getBaseUrl(): String = _baseUrl.value
 
     companion object {
-        // 10.0.2.2 maps directly to host localhost:8000 on Android Emulator
-        const val DEFAULT_BASE_URL = "http://10.0.2.2:8000/"
+        // Default to deployed Google Cloud Run backend (users can still override to LAN/emulator IP on login screen)
+        private const val CLOUD_RUN_HOST = "sinorus-tradelite-web-849136206213.europe-west1.run.app"
+        const val DEFAULT_BASE_URL = "https://" + CLOUD_RUN_HOST + "/"
         private const val KEY_BASE_URL = "server_base_url"
         private const val KEY_ACCESS = "jwt_access"
         private const val KEY_REFRESH = "jwt_refresh"

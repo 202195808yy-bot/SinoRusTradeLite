@@ -47,6 +47,7 @@ import com.sinorus.tradelite.core.designsystem.StatusRed
 import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
+import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.ui.TradeAppViewModel
 
@@ -84,7 +85,7 @@ fun OrderCreateScreen(
 
         state.errorMessage?.let { err ->
             Surface(shape = RoundedCornerShape(10.dp), color = StatusRedSoft, modifier = Modifier.fillMaxWidth()) {
-                Text(err, color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                Text(pickBilingualMessage(currentLang, err), color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
             }
         }
 
@@ -95,7 +96,7 @@ fun OrderCreateScreen(
                     PillBadge(stringResource(R.string.order_pep_badge), BrandBlueSoft, BrandBlue)
                 }
                 if (offer != null) {
-                    Text("${offer.incoterms} · MOQ ${offer.moq} · ${offer.leadDays}d · ${offer.validUntil}", color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                    Text("${offer.incoterms} · MOQ ${offer.moq} · ${stringResource(R.string.lead_days_short, offer.leadDays)} · ${offer.validUntil}", color = TextMuted, style = MaterialTheme.typography.bodySmall)
                 }
                 HorizontalDivider(color = CardBorder, modifier = Modifier.padding(vertical = 4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

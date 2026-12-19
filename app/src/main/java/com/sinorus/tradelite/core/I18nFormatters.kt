@@ -28,6 +28,9 @@ fun localizedStatus(status: String?): String = when (status?.lowercase()) {
     "applied" -> stringResource(R.string.status_applied)
     "conflict" -> stringResource(R.string.status_conflict)
     "rejected" -> stringResource(R.string.status_rejected)
+    "open" -> stringResource(R.string.status_open)
+    "quoted" -> stringResource(R.string.status_quoted)
+    "accepted" -> stringResource(R.string.status_accepted)
     else -> status ?: "—"
 }
 
@@ -48,3 +51,72 @@ fun pickByLang(lang: String, cn: String?, ru: String?, fallback: String = "—")
         "zh" -> cn?.takeIf { it.isNotBlank() } ?: ru?.takeIf { it.isNotBlank() } ?: fallback
         else -> ru?.takeIf { it.isNotBlank() } ?: cn?.takeIf { it.isNotBlank() } ?: fallback
     }
+
+private val HAS_CJK_REGEX = Regex("[\\u4e00-\\u9fff]")
+private val HAS_CYR_REGEX = Regex("[\\u0400-\\u04ff]")
+
+fun pickTranslatedTitle(
+    lang: String,
+    raw: String?,
+    translated: String?,
+    fallback: String = "—"
+): String {
+    val orig = raw?.trim().orEmpty()
+    val trans = translated?.trim().orEmpty()
+    if (orig.isEmpty()) return trans.ifEmpty { fallback }
+    if (trans.isNotEmpty() && trans != orig) {
+        val hasCjk = HAS_CJK_REGEX.containsMatchIn(orig)
+        val hasCyr = HAS_CYR_REGEX.containsMatchIn(orig)
+        val isZh = lang.startsWith("zh", ignoreCase = true)
+        if (isZh && hasCyr && !hasCjk) return trans
+        if (!isZh && hasCjk && !hasCyr) return trans
+    }
+    return orig
+}
+
+fun pickBilingualMessage(lang: String, raw: String): String {
+    if (" / " !in raw) return raw
+    val demoMatch = Regex("""\s*\[Demo:\s*[^\]]+]$""").find(raw)
+    val suffix = demoMatch?.value.orEmpty()
+    val body = if (demoMatch != null) raw.removeSuffix(suffix) else raw
+    val parts = body.split(" / ", limit = 2)
+    val chosen = if (lang.startsWith("zh", ignoreCase = true)) parts[1].trim() else parts[0].trim()
+    return "$chosen$suffix"
+}
+
+fun localizedUnit(lang: String, rawUnit: String?): String {
+    val u = rawUnit?.trim().orEmpty()
+    if (u.isEmpty()) return when (lang) {
+        "zh" -> "件"
+        "ru" -> "шт."
+        else -> "pcs"
+    }
+    return when (u.lowercase()) {
+        "kg", "кг", "公斤", "千克" -> when (lang) {
+            "zh" -> "公斤"
+            "ru" -> "кг"
+            else -> "kg"
+        }
+        "t", "т", "ton", "tons", "吨" -> when (lang) {
+            "zh" -> "吨"
+            "ru" -> "т"
+            else -> "t"
+        }
+        "pcs", "pc", "шт.", "шт", "件", "个" -> when (lang) {
+            "zh" -> "件"
+            "ru" -> "шт."
+            else -> "pcs"
+        }
+        "m", "м", "米" -> when (lang) {
+            "zh" -> "米"
+            "ru" -> "м"
+            else -> "m"
+        }
+        "box", "boxes", "кор.", "кор", "箱" -> when (lang) {
+            "zh" -> "箱"
+            "ru" -> "кор."
+            else -> "box"
+        }
+        else -> u
+    }
+}

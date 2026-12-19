@@ -49,7 +49,9 @@ import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.localizedRole
 import com.sinorus.tradelite.core.localizedStatus
+import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
+import com.sinorus.tradelite.core.pickTranslatedTitle
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueBorder
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
@@ -78,8 +80,8 @@ private data class HomeTaskItem(
     val accentColor: Color,
     val badgeBg: Color,
     val badgeFg: Color,
-    val route: String,
-    val deadlineKey: String = "9999-12-31"
+    val deadlineKey: String = "9999-12-31",
+    val onOpen: () -> Unit
 )
 
 @Composable
@@ -100,81 +102,96 @@ fun HomeScreen(
     val roleCode = session?.roleCode ?: "buyer"
     val canCommercial = roleCode in setOf("buyer", "supplier", "finance", "admin")
 
-    val openRfq = state.requests.firstOrNull { it.status != "confirmed" }
-    val firstOrder = state.orders.firstOrNull()
-    val pendingDoc = state.documents.firstOrNull { it.status != "verified" }
-    val pendingPay = state.payments.firstOrNull { it.status != "confirmed" }
+    val openRfqs = if (roleCode in setOf("buyer", "supplier", "admin")) {
+        state.requests.filter { it.status != "confirmed" }
+    } else emptyList()
+    val activeOrders = state.orders.filter { it.status !in setOf("completed", "cancelled") }
+    val pendingDocs = if (roleCode in setOf("buyer", "supplier", "logistics", "customs", "admin")) {
+        state.documents.filter { it.status !in setOf("verified", "rejected") }
+    } else emptyList()
+    val pendingPays = if (canCommercial) {
+        state.payments.filter { it.status !in setOf("confirmed", "cancelled") }
+    } else emptyList()
 
-    // FR-009: Role-scoped today's tasks sorted chronologically by deadline
+    // FR-009: Role-scoped today's tasks sorted chronologically by deadline (1:1 with KPI count)
     val tasks = buildList {
-        if (openRfq != null && roleCode in setOf("buyer", "supplier", "admin")) {
+        openRfqs.forEach { rfq ->
             add(
                 HomeTaskItem(
-                    dealNo = openRfq.number,
+                    dealNo = rfq.number,
                     ucCode = "UC-04",
-                    timeLabel = openRfq.deadline ?: stringResource(R.string.home_offers_count, state.offers.size),
-                    title = openRfq.title,
-                    subtitle = "${openRfq.qty} ${openRfq.unit} · ${openRfq.incoterms ?: "CIF"} · ${openRfq.currency}",
+                    timeLabel = rfq.deadline ?: localizedStatus(rfq.status),
+                    title = pickTranslatedTitle(currentLang, rfq.title, rfq.titleTranslated, rfq.number),
+                    subtitle = "${rfq.qty} ${rfq.unit} · ${rfq.incoterms ?: "CIF"} · ${rfq.currency}",
                     accentColor = BrandBlue,
                     badgeBg = BrandBlueSoft,
                     badgeFg = BrandBlue,
-                    route = Routes.COMPARE_OFFERS,
-                    deadlineKey = openRfq.deadline ?: "9999-12-30"
+                    deadlineKey = rfq.deadline ?: "9999-12-30",
+                    onOpen = {
+                        viewModel.selectRequest(rfq.id)
+                        onNavigate(Routes.COMPARE_OFFERS)
+                    }
                 )
             )
         }
-        if (firstOrder != null) {
-            val doneStages = firstOrder.stages.count { it.status == "completed" }
-            val nextStageDeadline = firstOrder.stages
+        activeOrders.forEach { order ->
+            val doneStages = order.stages.count { it.status == "completed" }
+            val nextStageDeadline = order.stages
                 .filter { it.status != "completed" }
                 .mapNotNull { it.plannedDate }
                 .minOrNull()
-            val supName = pickByLang(currentLang, firstOrder.supplierCompanyCn, firstOrder.supplierCompanyRu, "")
-            val orderSub = if (canCommercial) "$supName · ${firstOrder.totalAmount} ${firstOrder.currency}" else supName
+            val supName = pickByLang(currentLang, order.supplierCompanyCn, order.supplierCompanyRu, "")
+            val orderSub = if (canCommercial) "$supName · ${order.totalAmount} ${order.currency}" else supName
             add(
                 HomeTaskItem(
-                    dealNo = firstOrder.number,
+                    dealNo = order.number,
                     ucCode = "UC-05",
-                    timeLabel = nextStageDeadline ?: stringResource(R.string.home_stages_progress, doneStages, firstOrder.stages.size),
-                    title = firstOrder.requestTitle ?: firstOrder.number,
+                    timeLabel = nextStageDeadline ?: stringResource(R.string.home_stages_progress, doneStages, order.stages.size),
+                    title = pickTranslatedTitle(currentLang, order.requestTitle, order.requestTitleTranslated, order.number),
                     subtitle = orderSub,
                     accentColor = StatusGreen,
                     badgeBg = StatusGreenSoft,
                     badgeFg = StatusGreen,
-                    route = Routes.ORDER_DETAIL,
-                    deadlineKey = nextStageDeadline ?: "9999-12-29"
+                    deadlineKey = nextStageDeadline ?: "9999-12-29",
+                    onOpen = {
+                        viewModel.selectOrder(order.id)
+                        onNavigate(Routes.ORDER_DETAIL)
+                    }
                 )
             )
         }
-        if (pendingDoc != null && roleCode in setOf("buyer", "supplier", "logistics", "customs", "admin")) {
+        pendingDocs.forEach { doc ->
             add(
                 HomeTaskItem(
-                    dealNo = pendingDoc.orderNumber ?: "DOC #${pendingDoc.id}",
+                    dealNo = doc.orderNumber ?: "DOC #${doc.id}",
                     ucCode = "UC-08",
-                    timeLabel = pendingDoc.expiresAt ?: localizedStatus(pendingDoc.status),
-                    title = pickByLang(currentLang, pendingDoc.typeNameCn, pendingDoc.typeNameRu, pendingDoc.typeCode ?: "DOC"),
-                    subtitle = stringResource(R.string.home_expires_kb, pendingDoc.expiresAt ?: "—", pendingDoc.sizeKb),
+                    timeLabel = doc.expiresAt ?: localizedStatus(doc.status),
+                    title = pickByLang(currentLang, doc.typeNameCn, doc.typeNameRu, doc.typeCode ?: "DOC"),
+                    subtitle = stringResource(R.string.home_expires_kb, doc.expiresAt ?: "—", doc.sizeKb),
                     accentColor = StatusAmber,
                     badgeBg = StatusAmberSoft,
                     badgeFg = StatusAmber,
-                    route = Routes.DOCUMENTS,
-                    deadlineKey = pendingDoc.expiresAt ?: "9999-12-28"
+                    deadlineKey = doc.expiresAt ?: "9999-12-28",
+                    onOpen = {
+                        viewModel.selectDocOrder(doc.order)
+                        onNavigate(Routes.DOCUMENTS)
+                    }
                 )
             )
         }
-        if (pendingPay != null && canCommercial) {
+        pendingPays.forEach { pay ->
             add(
                 HomeTaskItem(
-                    dealNo = pendingPay.number,
+                    dealNo = pay.number,
                     ucCode = "UC-10",
-                    timeLabel = localizedStatus(pendingPay.status),
-                    title = "${pendingPay.amount} ${pendingPay.currency}",
-                    subtitle = stringResource(R.string.home_order_method, pendingPay.orderNumber ?: "#${pendingPay.order}", pendingPay.method),
+                    timeLabel = localizedStatus(pay.status),
+                    title = "${pay.amount} ${pay.currency}",
+                    subtitle = stringResource(R.string.home_order_method, pay.orderNumber ?: "#${pay.order}", pay.method),
                     accentColor = StatusRed,
                     badgeBg = StatusRedSoft,
                     badgeFg = StatusRed,
-                    route = Routes.PAYMENTS,
-                    deadlineKey = "9999-12-27"
+                    deadlineKey = "9999-12-27",
+                    onOpen = { onNavigate(Routes.PAYMENTS) }
                 )
             )
         }
@@ -245,10 +262,7 @@ fun HomeScreen(
             OfflineBanner(state.errorMessage ?: stringResource(R.string.offline_banner))
         }
         state.bannerMessage?.let { rawMsg ->
-            val displayMsg = if (" / " in rawMsg) {
-                val parts = rawMsg.split(" / ", limit = 2)
-                if (currentLang.startsWith("zh")) parts[1].trim() else parts[0].trim()
-            } else rawMsg
+            val displayMsg = pickBilingualMessage(currentLang, rawMsg)
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = StatusGreenSoft,
@@ -275,13 +289,13 @@ fun HomeScreen(
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${state.dashboard.attentionRequired}", color = StatusRed, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Text("${tasks.size}", color = StatusRed, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                         Box(Modifier.size(28.dp).background(StatusAmberSoft, CircleShape), contentAlignment = Alignment.Center) {
                             Icon(Icons.Outlined.PriorityHigh, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(16.dp))
                         }
                     }
                     Text(stringResource(R.string.kpi_attention_title), color = StatusRed, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.home_kpi_rfq_stages, state.dashboard.openRequests, state.dashboard.pendingStages), color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(R.string.home_kpi_rfq_stages, openRfqs.size, state.dashboard.pendingStages), color = TextMuted, style = MaterialTheme.typography.labelSmall)
                 }
             }
 
@@ -349,7 +363,7 @@ fun HomeScreen(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (roleCode in setOf("buyer", "supplier", "logistics", "customs")) {
+            if (roleCode in setOf("supplier", "logistics", "customs")) {
                 QuickActionPill(stringResource(R.string.chip_scan), BrandBlueSoft, BrandBlue) { onNavigate(Routes.SCANNER) }
             }
             if (roleCode == "buyer") {
@@ -376,7 +390,7 @@ fun HomeScreen(
 
         tasks.forEach { task ->
             Card(
-                onClick = { onNavigate(task.route) },
+                onClick = { task.onOpen() },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = CardWhite),
@@ -451,7 +465,7 @@ fun HomeScreen(
                             }
                             Text(evTitle, color = TextMain, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                             Text(
-                                stringResource(R.string.home_event_actor, ev.actorName),
+                                stringResource(R.string.home_event_actor, pickBilingualMessage(currentLang, ev.actorName)),
                                 color = TextMuted,
                                 style = MaterialTheme.typography.labelSmall
                             )

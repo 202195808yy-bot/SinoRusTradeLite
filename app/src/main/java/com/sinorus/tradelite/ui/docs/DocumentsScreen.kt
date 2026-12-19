@@ -1,111 +1,1033 @@
 package com.sinorus.tradelite.ui.docs
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
-import com.sinorus.tradelite.core.localizedStatus
-import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.designsystem.BrandBlue
+import com.sinorus.tradelite.core.designsystem.BrandBlueBorder
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
+import com.sinorus.tradelite.core.designsystem.CardBorder
+import com.sinorus.tradelite.core.designsystem.CardWhite
 import com.sinorus.tradelite.core.designsystem.CleanWhiteCard
+import com.sinorus.tradelite.core.designsystem.PageBg
 import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.PrimaryBottomButton
 import com.sinorus.tradelite.core.designsystem.StatusAmber
 import com.sinorus.tradelite.core.designsystem.StatusAmberSoft
 import com.sinorus.tradelite.core.designsystem.StatusGreen
 import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
+import com.sinorus.tradelite.core.designsystem.StatusRed
+import com.sinorus.tradelite.core.designsystem.StatusRedBorder
+import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
+import com.sinorus.tradelite.core.network.DocumentDto
+import com.sinorus.tradelite.navigation.Routes
 import com.sinorus.tradelite.ui.TradeAppViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+private val UPLOAD_ROLES = setOf("buyer", "supplier", "logistics", "customs")
+private val SCAN_ROLES = setOf("supplier", "logistics", "customs")
 
 @Composable
-fun DocumentsScreen(viewModel: TradeAppViewModel) {
+fun DocumentsScreen(
+    viewModel: TradeAppViewModel,
+    onNavigate: (String) -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsState()
-    val currentLang by LocaleHelper.currentLang.collectAsState()
-    var fileName by remember { mutableStateOf("cmr_waybill_0418.pdf") }
-    val firstOrder = state.orders.firstOrNull()
+    val session by viewModel.sessionFlow.collectAsState()
+    val baseUrl by viewModel.baseUrlFlow.collectAsState()
+    val lang by LocaleHelper.currentLang.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val roleCode = session?.roleCode?.lowercase().orEmpty()
+    val canUpload = roleCode in UPLOAD_ROLES
+    val canScan = roleCode in SCAN_ROLES
+    val canVerify = roleCode == "customs"
+
+    var selectedTab by remember { mutableIntStateOf(0) } // 0=Docs, 1=Completeness, 2=Upload
+    var listFilter by remember { mutableStateOf("all") } // all, expiring, pending
+
+    val activeOrderId = state.selectedDocOrderId ?: state.orders.firstOrNull()?.id ?: 1L
+    val activeOrder = state.orders.firstOrNull { it.id == activeOrderId }
+    var selectedDocTypeId by remember { mutableStateOf<Long?>(null) }
+    var expiresAtInput by remember { mutableStateOf("") }
+    var pickedFileName by remember { mutableStateOf<String?>(null) }
+    var pickedFileBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pickedMimeType by remember { mutableStateOf("application/octet-stream") }
+    var pickedPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    // Offline preview dialog state (FR-025)
+    var previewDoc by remember { mutableStateOf<DocumentDto?>(null) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var previewLoading by remember { mutableStateOf(false) }
+    var previewCachedLocally by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.documentTypes) {
+        if (selectedDocTypeId == null && state.documentTypes.isNotEmpty()) {
+            selectedDocTypeId = state.documentTypes.first().id
+        }
+    }
+
+    // Camera capture with auto-contrast enhancement (FR-022)
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            val enhanced = enhanceDocumentContrast(bitmap)
+            val baos = ByteArrayOutputStream()
+            enhanced.compress(Bitmap.CompressFormat.JPEG, 88, baos)
+            val bytes = baos.toByteArray()
+            val fname = "scan_${System.currentTimeMillis()}.jpg"
+            pickedFileName = fname
+            pickedFileBytes = bytes
+            pickedMimeType = "image/jpeg"
+            pickedPreviewBitmap = enhanced
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            cameraLauncher.launch(null)
+        }
+    }
+
+    // Local file picker (FR-022)
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val resolvedName = queryDisplayName(context, uri) ?: "document_${System.currentTimeMillis()}"
+                val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val bmp = if (bytes != null && mime.startsWith("image/")) {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } else null
+                withContext(Dispatchers.Main) {
+                    if (bytes != null) {
+                        pickedFileName = resolvedName
+                        pickedFileBytes = bytes
+                        pickedMimeType = mime
+                        pickedPreviewBitmap = bmp
+                    }
+                }
+            }
+        }
+    }
+
+    // Expiring count (FR-024)
+    val expiringCount = state.documents.count { it.isExpired || it.isExpiringSoon }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .background(PageBg)
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.docs_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = TextMain)
-            PillBadge("UC-08", BrandBlueSoft, BrandBlue)
-        }
-
-        state.documents.forEach { doc ->
-            val verified = doc.status == "verified"
-            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(pickByLang(currentLang, doc.typeNameCn, doc.typeNameRu, doc.typeCode ?: "DOC"), fontWeight = FontWeight.Bold, color = TextMain, modifier = Modifier.weight(1f))
-                        PillBadge(
-                            text = localizedStatus(doc.status),
-                            bg = if (verified) StatusGreenSoft else StatusAmberSoft,
-                            fg = if (verified) StatusGreen else StatusAmber
-                        )
-                    }
+        // Header Row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(CardWhite)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.fm5_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = TextMain
+                )
+                if (activeOrder != null) {
                     Text(
-                        "${doc.orderNumber ?: "#${doc.order}"} · " + stringResource(R.string.home_expires_kb, doc.expiresAt ?: "—", doc.sizeKb),
+                        text = "${activeOrder.number} · ${state.documents.size} docs",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted
                     )
-                    Text("SHA-256: ${doc.fileHash.take(20)}...", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = TextMuted)
+                }
+            }
+            if (canScan) {
+                Button(
+                    onClick = { onNavigate(Routes.SCANNER) },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.QrCodeScanner,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.fm5_scan_btn))
                 }
             }
         }
 
-        CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.docs_upload_title), fontWeight = FontWeight.Bold, color = TextMain)
-                OutlinedTextField(
-                    value = fileName,
-                    onValueChange = { fileName = it },
-                    label = { Text(stringResource(R.string.docs_filename_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                PrimaryBottomButton(
-                    text = stringResource(R.string.docs_upload_btn),
-                    onClick = {
-                        viewModel.uploadDocument(
-                            orderId = firstOrder?.id ?: 1L,
-                            orderNumber = firstOrder?.number ?: "TR-2026-0418",
-                            typeId = 5L,
-                            fileName = fileName.ifBlank { "scan_${System.currentTimeMillis()}.pdf" }
+        // FR-024: 30-day Expiry Alert Banner
+        if (expiringCount > 0) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = StatusAmberSoft),
+                border = BorderStroke(1.dp, StatusAmber.copy(alpha = 0.35f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = StatusAmber,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.fm5_expiring_banner, expiringCount),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = StatusAmber
                         )
                     }
+                    TextButton(
+                        onClick = {
+                            selectedTab = 0
+                            listFilter = "expiring"
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.fm5_expiring_filter_btn),
+                            color = StatusAmber,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // Order Selector Strip
+        if (state.orders.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                state.orders.forEach { ord ->
+                    val selected = ord.id == activeOrderId
+                    FilterChip(
+                        selected = selected,
+                        onClick = { viewModel.selectDocOrder(ord.id) },
+                        label = {
+                            Text(
+                                text = ord.number,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BrandBlueSoft,
+                            selectedLabelColor = BrandBlue
+                        )
+                    )
+                }
+            }
+        }
+
+        // Role-aware Segmented Tabs (hide Upload tab entirely for read-only roles)
+        val safeSelectedTab = if (!canUpload && selectedTab == 2) 0 else selectedTab
+        TabRow(
+            selectedTabIndex = safeSelectedTab,
+            containerColor = CardWhite,
+            contentColor = BrandBlue
+        ) {
+            Tab(
+                selected = safeSelectedTab == 0,
+                onClick = { selectedTab = 0 },
+                text = { Text(stringResource(R.string.fm5_tab_docs), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            )
+            Tab(
+                selected = safeSelectedTab == 1,
+                onClick = { selectedTab = 1 },
+                text = { Text(stringResource(R.string.fm5_tab_completeness), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            )
+            if (canUpload) {
+                Tab(
+                    selected = safeSelectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    text = { Text(stringResource(R.string.fm5_tab_upload), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
+
+        // Feedback Banners
+        state.bannerMessage?.let { msg ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(BrandBlueSoft)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(text = msg, style = MaterialTheme.typography.bodySmall, color = BrandBlue)
+            }
+        }
+        state.errorMessage?.let { err ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(StatusRedSoft)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(text = err, style = MaterialTheme.typography.bodySmall, color = StatusRed)
+            }
+        }
+
+        // Tab Body
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            when (selectedTab) {
+                0 -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "all" to stringResource(R.string.fm5_filter_all),
+                            "expiring" to stringResource(R.string.fm5_filter_expiring),
+                            "pending" to stringResource(R.string.fm5_filter_pending)
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = listFilter == key,
+                                onClick = { listFilter = key },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BrandBlueSoft,
+                                    selectedLabelColor = BrandBlue
+                                )
+                            )
+                        }
+                    }
+
+                    val filteredDocs = state.documents.filter { doc ->
+                        val matchesOrder = state.orders.isEmpty() || doc.order == activeOrderId
+                        val matchesFilter = when (listFilter) {
+                            "expiring" -> doc.isExpired || doc.isExpiringSoon
+                            "pending" -> doc.status == "uploaded"
+                            else -> true
+                        }
+                        matchesOrder && matchesFilter
+                    }
+
+                    if (filteredDocs.isEmpty()) {
+                        CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = stringResource(R.string.fm5_empty_docs),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextMuted,
+                                modifier = Modifier.padding(18.dp)
+                            )
+                        }
+                    } else {
+                        filteredDocs.forEach { doc ->
+                            val isCached = getCachedDocFile(context, doc.id).exists()
+                            val docTitle = resolveDocTypeName(lang, doc.typeNameCn, doc.typeNameRu, doc.typeCode)
+                            val (statusText, statusBg, statusFg) = when (doc.status) {
+                                "verified" -> Triple(stringResource(R.string.fm5_status_verified), StatusGreenSoft, StatusGreen)
+                                "rejected" -> Triple(stringResource(R.string.fm5_status_rejected), StatusRedSoft, StatusRed)
+                                else -> Triple(stringResource(R.string.fm5_status_uploaded), StatusAmberSoft, StatusAmber)
+                            }
+
+                            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Description,
+                                                contentDescription = null,
+                                                tint = BrandBlue,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = docTitle,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TextMain,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        PillBadge(text = statusText, bg = statusBg, fg = statusFg)
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (doc.isExpired) {
+                                            PillBadge(
+                                                text = stringResource(R.string.fm5_expired_tag),
+                                                bg = StatusRedSoft,
+                                                fg = StatusRed
+                                            )
+                                        } else if (doc.isExpiringSoon && doc.daysUntilExpiry != null) {
+                                            PillBadge(
+                                                text = stringResource(R.string.fm5_expiring_days, doc.daysUntilExpiry),
+                                                bg = StatusAmberSoft,
+                                                fg = StatusAmber
+                                            )
+                                        }
+                                        if (isCached) {
+                                            PillBadge(
+                                                text = stringResource(R.string.fm5_cached_tag),
+                                                bg = BrandBlueSoft,
+                                                fg = BrandBlue
+                                            )
+                                        }
+                                        Text(
+                                            text = "${doc.sizeKb} KB · SHA ${doc.fileHash.take(10)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = TextMuted
+                                        )
+                                    }
+
+                                    if (!doc.expiresAt.isNullOrBlank()) {
+                                        Text(
+                                            text = "Exp: ${doc.expiresAt}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (doc.isExpired) StatusRed else TextMuted
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                previewDoc = doc
+                                                previewBitmap = null
+                                                previewLoading = true
+                                                scope.launch {
+                                                    val (bmp, cached) = loadOrCacheDocImage(
+                                                        context = context,
+                                                        doc = doc,
+                                                        baseUrl = baseUrl,
+                                                        token = session?.accessToken
+                                                    )
+                                                    previewBitmap = bmp
+                                                    previewCachedLocally = cached
+                                                    previewLoading = false
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.fm5_preview_btn),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        if (canVerify && doc.status != "verified") {
+                                            Button(
+                                                onClick = { viewModel.verifyDocument(doc.id) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = StatusGreen),
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Text(stringResource(R.string.fm5_verify_btn))
+                                            }
+                                        }
+                                        if (canVerify && doc.status != "rejected") {
+                                            OutlinedButton(
+                                                onClick = { viewModel.rejectDocument(doc.id) },
+                                                border = BorderStroke(1.dp, StatusRedBorder),
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Text(stringResource(R.string.fm5_reject_btn), color = StatusRed)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                1 -> {
+                    val comp = state.completeness
+                    CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.fm5_completeness_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextMain
+                                )
+                                Text(
+                                    text = "${comp?.completionPct ?: 0}%",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if ((comp?.missingCount ?: 0) == 0) StatusGreen else BrandBlue
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { ((comp?.completionPct ?: 0).coerceIn(0, 100)) / 100f },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = if ((comp?.missingCount ?: 0) == 0) StatusGreen else BrandBlue,
+                                trackColor = BrandBlueSoft
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.fm5_completeness_stats,
+                                    comp?.requiredCount ?: 0,
+                                    comp?.uploadedCount ?: 0,
+                                    comp?.verifiedCount ?: 0,
+                                    comp?.missingCount ?: 0
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted
+                            )
+                        }
+                    }
+
+                    (comp?.items ?: emptyList()).forEach { item ->
+                        val isMissingReq = item.isRequired && item.status == "missing"
+                        val cardBg = if (isMissingReq) StatusRedSoft else CardWhite
+                        val cardBorder = if (isMissingReq) StatusRedBorder else CardBorder
+                        val title = resolveDocTypeName(lang, item.nameCn, item.nameRu, item.code)
+                        val (stLabel, stBg, stFg) = when (item.status) {
+                            "verified" -> Triple(stringResource(R.string.fm5_status_verified), StatusGreenSoft, StatusGreen)
+                            "uploaded" -> Triple(stringResource(R.string.fm5_status_uploaded), StatusAmberSoft, StatusAmber)
+                            "rejected" -> Triple(stringResource(R.string.fm5_status_rejected), StatusRedSoft, StatusRed)
+                            else -> Triple(stringResource(R.string.fm5_status_missing), StatusRedSoft, StatusRed)
+                        }
+
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = cardBg),
+                            border = BorderStroke(1.dp, cardBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = TextMain
+                                        )
+                                        PillBadge(
+                                            text = if (item.isRequired) stringResource(R.string.fm5_required_tag)
+                                            else stringResource(R.string.fm5_optional_tag),
+                                            bg = if (item.isRequired) BrandBlueSoft else PageBg,
+                                            fg = if (item.isRequired) BrandBlue else TextMuted
+                                        )
+                                    }
+                                    PillBadge(text = stLabel, bg = stBg, fg = stFg)
+                                }
+
+                                if (canUpload && (item.status == "missing" || item.status == "rejected")) {
+                                    Button(
+                                        onClick = {
+                                            selectedDocTypeId = item.docTypeId
+                                            selectedTab = 2
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
+                                    ) {
+                                        Text(stringResource(R.string.fm5_upload_missing_btn))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                2 -> {
+                    if (!canUpload) {
+                        CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.fm5_upload_readonly_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StatusAmber
+                                )
+                                Text(
+                                    text = stringResource(R.string.fm5_upload_readonly_desc),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextMuted
+                                )
+                            }
+                        }
+                    } else {
+                        CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.fm5_upload_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextMain
+                                )
+
+                                Text(
+                                    text = stringResource(R.string.fm5_select_doctype),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = TextMuted
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    state.documentTypes.forEach { dt ->
+                                        val isSel = dt.id == selectedDocTypeId
+                                        FilterChip(
+                                            selected = isSel,
+                                            onClick = { selectedDocTypeId = dt.id },
+                                            label = {
+                                                Text(resolveDocTypeName(lang, dt.nameCn, dt.nameRu, dt.code))
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = BrandBlueSoft,
+                                                selectedLabelColor = BrandBlue
+                                            )
+                                        )
+                                    }
+                                }
+
+                                val expiryTrimmed = expiresAtInput.trim()
+                                val expiryInvalid = expiryTrimmed.isNotEmpty() && !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(expiryTrimmed)
+                                OutlinedTextField(
+                                    value = expiresAtInput,
+                                    onValueChange = { expiresAtInput = it },
+                                    label = { Text(stringResource(R.string.fm5_expiry_label)) },
+                                    placeholder = { Text("2027-01-15") },
+                                    isError = expiryInvalid,
+                                    supportingText = if (expiryInvalid) {
+                                        { Text("YYYY-MM-DD (e.g. 2027-01-15)", color = StatusRed) }
+                                    } else null,
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                                cameraLauncher.launch(null)
+                                            } else {
+                                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, BrandBlueBorder)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CameraAlt,
+                                            contentDescription = null,
+                                            tint = BrandBlue,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.fm5_camera_btn),
+                                            color = BrandBlue,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { filePickerLauncher.launch("*/*") },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.UploadFile,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.fm5_file_btn),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                if (pickedFileName != null && pickedFileBytes != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = StatusGreen,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.fm5_file_selected,
+                                                pickedFileName!!,
+                                                (pickedFileBytes!!.size / 1024).coerceAtLeast(1)
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = StatusGreen,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    pickedPreviewBitmap?.let { bmp ->
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(160.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.fm5_no_file_selected),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMuted
+                                    )
+                                }
+
+                                PrimaryBottomButton(
+                                    text = stringResource(R.string.fm5_submit_upload),
+                                    enabled = !state.isLoading && (selectedDocTypeId != null) && !expiryInvalid,
+                                    onClick = {
+                                        val typeId = selectedDocTypeId ?: return@PrimaryBottomButton
+                                        val fname = pickedFileName ?: "doc_${System.currentTimeMillis()}.pdf"
+                                        val bytesToUpload = pickedFileBytes
+                                        val expiryClean = expiresAtInput.trim().ifBlank { null }
+                                        viewModel.uploadDocument(
+                                            orderId = activeOrderId,
+                                            orderNumber = activeOrder?.number ?: "TR-2026-0418",
+                                            typeId = typeId,
+                                            fileName = fname,
+                                            fileBytes = bytesToUpload,
+                                            mimeType = pickedMimeType,
+                                            expiresAt = expiryClean,
+                                            onUploaded = { created ->
+                                                if (bytesToUpload != null) {
+                                                    saveDocToLocalCache(context, created.id, bytesToUpload)
+                                                }
+                                                pickedFileName = null
+                                                pickedFileBytes = null
+                                                pickedPreviewBitmap = null
+                                                expiresAtInput = ""
+                                                selectedTab = 0
+                                            }
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
+
+    // FR-025 Offline Preview Dialog
+    previewDoc?.let { doc ->
+        AlertDialog(
+            onDismissRequest = { previewDoc = null },
+            title = {
+                Text(
+                    text = stringResource(R.string.fm5_preview_title),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = resolveDocTypeName(lang, doc.typeNameCn, doc.typeNameRu, doc.typeCode),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextMain
+                    )
+                    Text(
+                        text = "SHA-256: ${doc.fileHash.take(24)}...",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = TextMuted
+                    )
+                    if (!doc.expiresAt.isNullOrBlank()) {
+                        Text(
+                            text = "Exp: ${doc.expiresAt}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
+                    if (previewLoading) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text(stringResource(R.string.fm5_preview_loading), style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else if (previewBitmap != null) {
+                        Image(
+                            bitmap = previewBitmap!!.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 160.dp, max = 280.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.fm5_preview_no_image),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted
+                        )
+                    }
+                    if (previewCachedLocally) {
+                        PillBadge(
+                            text = stringResource(R.string.fm5_cached_tag),
+                            bg = StatusGreenSoft,
+                            fg = StatusGreen
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { previewDoc = null }) {
+                    Text(stringResource(R.string.fm5_preview_close))
+                }
+            }
+        )
+    }
+}
+
+private fun resolveDocTypeName(lang: String, nameCn: String?, nameRu: String?, code: String?): String {
+    return when (lang) {
+        "ru" -> nameRu?.takeIf { it.isNotBlank() } ?: nameCn?.takeIf { it.isNotBlank() } ?: code.orEmpty()
+        "en" -> code?.takeIf { it.isNotBlank() } ?: nameCn?.takeIf { it.isNotBlank() } ?: nameRu.orEmpty()
+        else -> nameCn?.takeIf { it.isNotBlank() } ?: nameRu?.takeIf { it.isNotBlank() } ?: code.orEmpty()
+    }
+}
+
+private fun enhanceDocumentContrast(src: Bitmap): Bitmap {
+    val result = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(result)
+    val paint = Paint()
+    val contrast = 1.35f
+    val translate = (-0.5f * contrast + 0.5f) * 255f + 12f
+    val cm = ColorMatrix(
+        floatArrayOf(
+            contrast, 0f, 0f, 0f, translate,
+            0f, contrast, 0f, 0f, translate,
+            0f, 0f, contrast, 0f, translate,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+    paint.colorFilter = ColorMatrixColorFilter(cm)
+    canvas.drawBitmap(src, 0f, 0f, paint)
+    return result
+}
+
+private fun queryDisplayName(context: Context, uri: Uri): String? {
+    return context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    }
+}
+
+private fun getCachedDocFile(context: Context, docId: Long): File {
+    val dir = File(context.filesDir, "doc_cache").apply { mkdirs() }
+    return File(dir, "doc_$docId.bin")
+}
+
+private fun saveDocToLocalCache(context: Context, docId: Long, bytes: ByteArray) {
+    runCatching { getCachedDocFile(context, docId).writeBytes(bytes) }
+}
+
+private suspend fun loadOrCacheDocImage(
+    context: Context,
+    doc: DocumentDto,
+    baseUrl: String,
+    token: String?
+): Pair<Bitmap?, Boolean> = withContext(Dispatchers.IO) {
+    val cacheFile = getCachedDocFile(context, doc.id)
+    if (cacheFile.exists() && cacheFile.length() > 0) {
+        val bytes = cacheFile.readBytes()
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        return@withContext Pair(bmp, true)
+    }
+    val rawUrl = doc.downloadUrl.ifBlank { doc.fileUrl }
+    if (rawUrl.isBlank()) return@withContext Pair(null, false)
+    val fullUrl = if (rawUrl.startsWith("http")) rawUrl else baseUrl.trimEnd('/') + "/" + rawUrl.trimStart('/')
+    runCatching {
+        val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6000
+            readTimeout = 8000
+            if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")
+        }
+        if (conn.responseCode in 200..299) {
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (bytes.isNotEmpty()) {
+                cacheFile.writeBytes(bytes)
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                return@withContext Pair(bmp, true)
+            }
+        }
+        Pair(null, false)
+    }.getOrDefault(Pair(null, false))
 }

@@ -43,7 +43,9 @@ import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.localizedStatus
+import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
+import com.sinorus.tradelite.core.pickTranslatedTitle
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardBorder
@@ -91,6 +93,7 @@ fun OfferCompareScreen(
         val matchesQuery = q.isEmpty() ||
             req.number.lowercase().contains(q) ||
             req.title.lowercase().contains(q) ||
+            (req.titleTranslated ?: "").lowercase().contains(q) ||
             (req.companyNameCn ?: "").lowercase().contains(q) ||
             (req.companyNameRu ?: "").lowercase().contains(q) ||
             (req.deadline ?: "").lowercase().contains(q) ||
@@ -138,7 +141,7 @@ fun OfferCompareScreen(
                         FilterChip(
                             selected = statusFilter == st,
                             onClick = { statusFilter = st },
-                            label = { Text(if (st == "all") "ALL" else localizedStatus(st), style = MaterialTheme.typography.labelSmall) }
+                            label = { Text(if (st == "all") stringResource(R.string.filter_all) else localizedStatus(st), style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
@@ -148,8 +151,9 @@ fun OfferCompareScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         filteredRequests.forEach { req ->
+                            val rfqTitle = pickTranslatedTitle(currentLang, req.title, req.titleTranslated, "")
                             val cp = pickByLang(currentLang, req.companyNameCn, req.companyNameRu, "")
-                            val chipLabel = if (cp.isNotBlank()) "${req.number} · $cp" else req.number
+                            val chipLabel = listOf(req.number, rfqTitle, cp).filter { it.isNotBlank() }.joinToString(" · ")
                             FilterChip(
                                 selected = state.activeRequestId == req.id,
                                 onClick = {
@@ -166,16 +170,27 @@ fun OfferCompareScreen(
 
         state.bannerMessage?.let { msg ->
             Surface(shape = RoundedCornerShape(10.dp), color = StatusGreenSoft, modifier = Modifier.fillMaxWidth()) {
-                Text(msg, color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                Text(pickBilingualMessage(currentLang, msg), color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
             }
         }
         state.errorMessage?.let { err ->
-            Text(err, color = StatusRed, style = MaterialTheme.typography.bodySmall)
+            Text(pickBilingualMessage(currentLang, err), color = StatusRed, style = MaterialTheme.typography.bodySmall)
+        }
+
+        val activeReq = filteredRequests.firstOrNull { it.id == state.activeRequestId }
+            ?: state.requests.firstOrNull { it.id == state.activeRequestId }
+            ?: filteredRequests.firstOrNull()
+        val activeReqId = activeReq?.id
+        val isRfqConfirmed = activeReq?.status.equals("confirmed", ignoreCase = true)
+
+        if (isRfqConfirmed) {
+            Surface(shape = RoundedCornerShape(10.dp), color = StatusAmberSoft, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.rfq_confirmed_locked_hint), color = StatusAmber, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+            }
         }
 
         // FR-012 (UC-02): Supplier Offer Submission Form
-        val activeReqId = state.activeRequestId ?: filteredRequests.firstOrNull()?.id
-        if (roleCode == "supplier" && activeReqId != null) {
+        if (roleCode == "supplier" && activeReqId != null && !isRfqConfirmed) {
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -300,7 +315,7 @@ fun OfferCompareScreen(
             }
 
             val chosen = offers.getOrNull(selectedIndex)
-            if (chosen != null && roleCode == "buyer") {
+            if (chosen != null && roleCode == "buyer" && !isRfqConfirmed) {
                 PrimaryBottomButton(
                     text = stringResource(R.string.compare_confirm_btn),
                     onClick = {

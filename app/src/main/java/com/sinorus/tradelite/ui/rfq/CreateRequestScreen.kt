@@ -38,13 +38,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
+import com.sinorus.tradelite.core.localizedUnit
+import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
+import java.time.LocalDate
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardBorder
 import com.sinorus.tradelite.core.designsystem.CleanWhiteCard
 import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.PrimaryBottomButton
+import com.sinorus.tradelite.core.designsystem.StatusRed
+import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.ui.TradeAppViewModel
@@ -58,15 +63,19 @@ fun CreateRequestScreen(
     val uiState by viewModel.uiState.collectAsState()
     val currentLang by LocaleHelper.currentLang.collectAsState()
     val defaultName = stringResource(R.string.rfq_item_default)
-    val defaultInco = stringResource(R.string.rfq_incoterms_default)
+    val titleRequiredError = stringResource(R.string.rfq_title_required_error)
+    val priceInvalidError = stringResource(R.string.rfq_price_invalid_error)
+    val dateInvalidError = stringResource(R.string.rfq_date_invalid_error)
     var itemName by remember(defaultName) { mutableStateOf(defaultName) }
     var category by remember { mutableStateOf("TEXTILE_RAW") }
     var unit by remember { mutableStateOf("kg") }
     var selectedProductId by remember { mutableStateOf<Long?>(null) }
-    var incoterms by remember(defaultInco) { mutableStateOf(defaultInco.take(8)) }
+    var incoterms by remember { mutableStateOf("CIF") }
+    var currency by remember { mutableStateOf("CNY") }
     var targetPrice by remember { mutableStateOf("75000.00") }
-    var shipDate by remember { mutableStateOf("2026-12-30") }
+    var shipDate by remember { mutableStateOf(LocalDate.now().plusDays(14).toString()) }
     var range by remember { mutableStateOf(500f..2500f) }
+    var localError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -121,15 +130,32 @@ fun CreateRequestScreen(
             }
         }
 
+        (localError ?: uiState.errorMessage)?.let { err ->
+            Surface(shape = RoundedCornerShape(10.dp), color = StatusRedSoft, modifier = Modifier.fillMaxWidth()) {
+                Text(pickBilingualMessage(currentLang, err), color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+            }
+        }
+
         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = itemName, onValueChange = { itemName = it }, label = { Text(stringResource(R.string.rfq_item_label)) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = itemName, onValueChange = { itemName = it; localError = null }, label = { Text(stringResource(R.string.rfq_item_label)) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text(stringResource(R.string.order_cat_label)) }, modifier = Modifier.fillMaxWidth())
-                Text(stringResource(R.string.rfq_qty_range, range.start.toInt(), range.endInclusive.toInt()), color = BrandBlue, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.rfq_qty_range, range.start.toInt(), range.endInclusive.toInt(), localizedUnit(currentLang, unit)), color = BrandBlue, fontWeight = FontWeight.Bold)
                 RangeSlider(value = range, onValueChange = { range = it }, valueRange = 100f..5000f)
-                OutlinedTextField(value = targetPrice, onValueChange = { targetPrice = it }, label = { Text(stringResource(R.string.rfq_target_price_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = incoterms, onValueChange = { incoterms = it.take(8) }, label = { Text(stringResource(R.string.rfq_incoterms_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = shipDate, onValueChange = { shipDate = it }, label = { Text(stringResource(R.string.order_ship_date_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = targetPrice, onValueChange = { targetPrice = it; localError = null }, label = { Text(stringResource(R.string.rfq_target_price_label, currency)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(stringResource(R.string.rfq_currency_label), style = MaterialTheme.typography.labelMedium, color = TextMuted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("CNY", "RUB", "USD").forEach { cur ->
+                        FilterChip(selected = currency == cur, onClick = { currency = cur }, label = { Text(cur, style = MaterialTheme.typography.labelSmall) })
+                    }
+                }
+                Text(stringResource(R.string.rfq_incoterms_label), style = MaterialTheme.typography.labelMedium, color = TextMuted)
+                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("CIF", "FOB", "EXW", "DAP", "DDP").forEach { term ->
+                        FilterChip(selected = incoterms == term, onClick = { incoterms = term }, label = { Text(term, style = MaterialTheme.typography.labelSmall) })
+                    }
+                }
+                OutlinedTextField(value = shipDate, onValueChange = { shipDate = it; localError = null }, label = { Text(stringResource(R.string.order_ship_date_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                 Surface(shape = RoundedCornerShape(10.dp), color = BrandBlueSoft, modifier = Modifier.fillMaxWidth()) {
                     Text(
@@ -143,17 +169,41 @@ fun CreateRequestScreen(
             }
         }
         PrimaryBottomButton(
-            text = stringResource(R.string.rfq_next_btn),
+            text = if (uiState.isLoading) stringResource(R.string.connecting_label) else stringResource(R.string.rfq_next_btn),
+            enabled = !uiState.isLoading,
             onClick = {
+                if (itemName.isBlank()) {
+                    localError = titleRequiredError
+                    return@PrimaryBottomButton
+                }
+                val trimmedPrice = targetPrice.trim()
+                if (trimmedPrice.isNotEmpty()) {
+                    val parsedPrice = trimmedPrice.toDoubleOrNull()
+                    if (parsedPrice == null || parsedPrice <= 0.0) {
+                        localError = priceInvalidError
+                        return@PrimaryBottomButton
+                    }
+                }
+                val trimmedDate = shipDate.trim()
+                if (trimmedDate.isNotEmpty()) {
+                    val validDate = runCatching { LocalDate.parse(trimmedDate) }.isSuccess
+                    if (!validDate) {
+                        localError = dateInvalidError
+                        return@PrimaryBottomButton
+                    }
+                }
+                localError = null
                 viewModel.createRequest(
-                    title = itemName,
+                    title = itemName.trim(),
                     categoryCode = category.ifBlank { "TEXTILE_RAW" },
                     qty = "${range.endInclusive.toInt()}.000",
+                    qtyMin = "${range.start.toInt()}.000",
+                    qtyMax = "${range.endInclusive.toInt()}.000",
                     unit = unit,
-                    targetPrice = targetPrice.ifBlank { null },
-                    currency = "CNY",
+                    targetPrice = trimmedPrice.ifEmpty { null },
+                    currency = currency,
                     incoterms = incoterms.ifBlank { "CIF" },
-                    deadline = shipDate.ifBlank { null },
+                    deadline = trimmedDate.ifEmpty { null },
                     onDone = onNext
                 )
             }

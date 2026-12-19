@@ -1,7 +1,20 @@
 package com.sinorus.tradelite.ui.scanner
 
-import androidx.compose.foundation.BorderStroke
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,132 +23,431 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.common.InputImage
 import com.sinorus.tradelite.R
+import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.designsystem.BrandBlue
+import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
+import com.sinorus.tradelite.core.designsystem.CardWhite
+import com.sinorus.tradelite.core.designsystem.CleanWhiteCard
+import com.sinorus.tradelite.core.designsystem.PageBg
 import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.PrimaryBottomButton
 import com.sinorus.tradelite.core.designsystem.StatusGreen
-import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
+import com.sinorus.tradelite.core.designsystem.StatusRed
+import com.sinorus.tradelite.core.designsystem.StatusRedSoft
+import com.sinorus.tradelite.core.designsystem.TextMain
+import com.sinorus.tradelite.core.designsystem.TextMuted
+import com.sinorus.tradelite.navigation.Routes
 import com.sinorus.tradelite.ui.TradeAppViewModel
+import java.util.concurrent.Executors
+
+private val ALLOWED_SCAN_ROLES = setOf("supplier", "logistics", "customs")
 
 @Composable
 fun ScannerScreen(
     viewModel: TradeAppViewModel,
     onBack: () -> Unit = {},
-    onBound: () -> Unit
+    onBound: () -> Unit,
+    onNavigate: (String) -> Unit = {}
 ) {
-    val darkBg = Color(0xFF0F172A)
-    val darkCard = Color(0xFF1E293B)
-    var scannedCode by remember { mutableStateOf("4607012345678") }
+    val state by viewModel.uiState.collectAsState()
+    val session by viewModel.sessionFlow.collectAsState()
+    val lang by LocaleHelper.currentLang.collectAsState()
+    val context = LocalContext.current
+
+    val roleCode = session?.roleCode?.lowercase().orEmpty()
+    val canScan = roleCode in ALLOWED_SCAN_ROLES
+
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasCameraPermission = granted
+    }
+
+    var torchEnabled by remember { mutableStateOf(false) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var manualCode by remember { mutableStateOf("") }
+    var lastScannedCode by remember { mutableStateOf("") }
+    var lastScanTimestamp by remember { mutableLongStateOf(0L) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(darkBg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .background(PageBg)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = Color.White) }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.scanner_title), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.scanner_sub), color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall, maxLines = 2)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(CardWhite)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.fm5_back_btn),
+                        tint = TextMain
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.fm5_scanner_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = TextMain
+                )
             }
-            PillBadge(stringResource(R.string.scanner_offline_pill), StatusGreenSoft, StatusGreen)
+            if (canScan && hasCameraPermission) {
+                IconButton(
+                    onClick = {
+                        torchEnabled = !torchEnabled
+                        boundCamera?.cameraControl?.enableTorch(torchEnabled)
+                    }
+                ) {
+                    Icon(
+                        imageVector = if (torchEnabled) Icons.Default.FlashOff else Icons.Default.FlashOn,
+                        contentDescription = if (torchEnabled) stringResource(R.string.fm5_scanner_torch_on)
+                        else stringResource(R.string.fm5_scanner_torch_off),
+                        tint = BrandBlue
+                    )
+                }
+            }
         }
 
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF0B1120),
-            border = BorderStroke(2.dp, BrandBlue),
-            modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(shape = RoundedCornerShape(8.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("SINORUS TRADELITE · PL-2026-0917", color = Color(0xFF334155), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        Box(modifier = Modifier.fillMaxWidth().height(54.dp), contentAlignment = Alignment.Center) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                                listOf(3, 1, 2, 4, 1, 2, 3, 1, 2, 3, 2, 1, 4, 2, 1, 3, 2, 1, 3, 2, 4, 1, 2).forEach { w ->
-                                    Box(Modifier.width(w.dp).height(48.dp).background(Color.Black))
-                                }
-                            }
-                            Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFFEF4444)))
+            if (!canScan) {
+                CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.fm5_scanner_denied_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = StatusRed
+                        )
+                        Text(
+                            text = stringResource(R.string.fm5_scanner_denied_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMuted
+                        )
+                        OutlinedButton(onClick = onBack, shape = RoundedCornerShape(10.dp)) {
+                            Text(stringResource(R.string.fm5_back_btn))
                         }
-                        Text(scannedCode, color = Color.Black, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                     }
                 }
-                Text(stringResource(R.string.scanner_offline_hint), color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall)
+                return@Column
             }
-        }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = darkCard),
-            border = BorderStroke(1.dp, Color(0xFF334155))
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    PillBadge(stringResource(R.string.scanner_badge), StatusGreenSoft, StatusGreen)
-                    Text("EAN-13 · UC-07", color = Color(0xFF94A3B8), style = MaterialTheme.typography.labelSmall)
+            if (hasCameraPermission) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(250.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CameraBarcodePreview(
+                        onCameraReady = { boundCamera = it },
+                        onBarcodeDetected = { rawValue ->
+                            val now = System.currentTimeMillis()
+                            if (rawValue.isNotBlank() && (rawValue != lastScannedCode || now - lastScanTimestamp > 3500L)) {
+                                lastScannedCode = rawValue
+                                lastScanTimestamp = now
+                                manualCode = rawValue
+                                viewModel.resolveBarcode(rawValue, state.selectedDocOrderId)
+                            }
+                        }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(width = 220.dp, height = 140.dp)
+                            .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                    )
+                    Text(
+                        text = stringResource(R.string.fm5_scanner_camera_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
                 }
-                OutlinedTextField(
-                    value = scannedCode,
-                    onValueChange = { scannedCode = it },
-                    label = { Text(stringResource(R.string.scanner_code_label), color = Color(0xFF94A3B8)) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = BrandBlue,
-                        unfocusedBorderColor = Color(0xFF475569)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(stringResource(R.string.scanner_batch), color = Color(0xFFE2E8F0), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(R.string.scanner_order), color = Color(0xFFCBD5E1), style = MaterialTheme.typography.bodySmall)
+            } else {
+                CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.QrCodeScanner,
+                            contentDescription = null,
+                            tint = BrandBlue,
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.fm5_scanner_camera_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted
+                        )
+                        Button(
+                            onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
+                        ) {
+                            Text(stringResource(R.string.fm5_scanner_perm_btn))
+                        }
+                    }
+                }
+            }
+
+            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = manualCode,
+                        onValueChange = { manualCode = it },
+                        label = { Text(stringResource(R.string.fm5_scanner_manual_label)) },
+                        placeholder = { Text("TR-2026-0418 / 4607012345678 / DOC:1") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val quickCodes = listOfNotNull(
+                            state.orders.firstOrNull()?.number ?: "TR-2026-0418",
+                            "4607012345678",
+                            state.documents.firstOrNull()?.let { "DOC:${it.id}" } ?: "DOC:1"
+                        )
+                        quickCodes.forEach { sample ->
+                            FilterChip(
+                                selected = manualCode == sample,
+                                onClick = { manualCode = sample },
+                                label = { Text(sample, fontFamily = FontFamily.Monospace) }
+                            )
+                        }
+                    }
+
+                    PrimaryBottomButton(
+                        text = stringResource(R.string.fm5_scanner_resolve_btn),
+                        enabled = manualCode.isNotBlank() && !state.isLoading,
+                        onClick = {
+                            viewModel.resolveBarcode(manualCode.trim(), state.selectedDocOrderId)
+                        }
+                    )
+                }
+            }
+
+            state.lastScanResult?.let { res ->
+                val localizedTitle = when (lang) {
+                    "ru" -> res.titleRu.ifBlank { res.titleZh }
+                    "en" -> res.titleEn.ifBlank { res.titleZh }
+                    else -> res.titleZh.ifBlank { res.titleRu }
+                }
+                CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = StatusGreen,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.fm5_scanner_result_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusGreen
+                            )
+                            Spacer(Modifier.weight(1f))
+                            PillBadge(
+                                text = res.matchedType.uppercase(),
+                                bg = BrandBlueSoft,
+                                fg = BrandBlue
+                            )
+                        }
+                        Text(
+                            text = localizedTitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextMain
+                        )
+                        Text(
+                            text = "Code: ${res.code}" + if (res.orderNumber.isNotBlank()) " · ${res.orderNumber}" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = TextMuted
+                        )
+                        Button(
+                            onClick = {
+                                val route = when (res.targetRoute) {
+                                    "order_detail" -> Routes.ORDER_DETAIL
+                                    "tracking" -> Routes.TRACKING
+                                    else -> Routes.DOCUMENTS
+                                }
+                                onNavigate(route)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
+                        ) {
+                            Text(stringResource(R.string.fm5_scanner_open_target))
+                        }
+                    }
+                }
+            }
+
+            state.errorMessage?.let { err ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(StatusRedSoft, RoundedCornerShape(10.dp))
+                        .padding(12.dp)
+                ) {
+                    Text(text = err, style = MaterialTheme.typography.bodySmall, color = StatusRed)
+                }
             }
         }
-
-        Spacer(Modifier.height(4.dp))
-        PrimaryBottomButton(
-            text = stringResource(R.string.scanner_bind_btn),
-            onClick = { viewModel.recordBarcodeScan(scannedCode, onDone = onBound) }
-        )
     }
+}
+
+@OptIn(ExperimentalGetImage::class)
+@Composable
+private fun CameraBarcodePreview(
+    onCameraReady: (Camera) -> Unit,
+    onBarcodeDetected: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    val barcodeScanner = remember { BarcodeScanning.getClient() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            barcodeScanner.close()
+            cameraExecutor.shutdown()
+        }
+    }
+
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx ->
+            val previewView = PreviewView(ctx)
+            val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+            cameraProviderFuture.addListener({
+                runCatching {
+                    val cameraProvider = cameraProviderFuture.get()
+                    val preview = Preview.Builder().build().also {
+                        it.surfaceProvider = previewView.surfaceProvider
+                    }
+                    val imageAnalysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
+                        .also { analysis ->
+                            analysis.setAnalyzer(cameraExecutor) { imageProxy ->
+                                val mediaImage = imageProxy.image
+                                if (mediaImage != null) {
+                                    val inputImage = InputImage.fromMediaImage(
+                                        mediaImage,
+                                        imageProxy.imageInfo.rotationDegrees
+                                    )
+                                    barcodeScanner.process(inputImage)
+                                        .addOnSuccessListener { barcodes ->
+                                            val value = barcodes.firstOrNull()?.rawValue
+                                            if (!value.isNullOrBlank()) {
+                                                onBarcodeDetected(value)
+                                            }
+                                        }
+                                        .addOnCompleteListener {
+                                            imageProxy.close()
+                                        }
+                                } else {
+                                    imageProxy.close()
+                                }
+                            }
+                        }
+                    cameraProvider.unbindAll()
+                    val cam = cameraProvider.bindToLifecycle(
+                        lifecycleOwner,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        preview,
+                        imageAnalysis
+                    )
+                    onCameraReady(cam)
+                }
+            }, ContextCompat.getMainExecutor(ctx))
+            previewView
+        }
+    )
 }

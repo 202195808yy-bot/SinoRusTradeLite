@@ -1,5 +1,6 @@
 package com.sinorus.tradelite.core.network
 
+import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.auth.SessionManager
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -27,9 +28,23 @@ class AuthAndHostInterceptor @Inject constructor(
             builder.url(newUrl)
         }
 
-        // Attach JWT Bearer token for all protected endpoints
+        // Send current app language so Django LocaleMiddleware returns localized messages
+        val appLang = LocaleHelper.currentLang.value.lowercase()
+        val acceptLang = when {
+            appLang.startsWith("zh") -> "zh-hans,zh;q=0.9"
+            appLang.startsWith("en") -> "en"
+            else -> "ru"
+        }
+        if (original.header("Accept-Language") == null) {
+            builder.header("Accept-Language", acceptLang)
+        }
+
+        // Attach JWT Bearer token for protected endpoints (skip login / OTP / token / health)
         val path = original.url.encodedPath
-        val isPublic = path.endsWith("/auth/login/") || path.endsWith("/health/")
+        val isPublic = path.contains("/auth/login") ||
+            path.contains("/auth/otp") ||
+            path.contains("/auth/token") ||
+            path.endsWith("/health/")
         val token = sessionManager.getAccessToken()
         if (!isPublic && !token.isNullOrBlank() && original.header("Authorization") == null) {
             builder.header("Authorization", "Bearer $token")

@@ -96,10 +96,23 @@ fun AppNavGraph(
             if (showBottomBar) {
                 val navigateTab: (String) -> Unit = { target ->
                     if (currentRoute != target) {
-                        navController.navigate(target) {
-                            popUpTo(Routes.HOME) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
+                        if (target == Routes.HOME) {
+                            val popped = navController.popBackStack(Routes.HOME, inclusive = false)
+                            if (!popped) {
+                                navController.navigate(Routes.HOME) {
+                                    popUpTo(0) { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
+                        } else {
+                            navController.navigate(target) {
+                                popUpTo(Routes.HOME) {
+                                    inclusive = false
+                                    saveState = false
+                                }
+                                launchSingleTop = true
+                                restoreState = false
+                            }
                         }
                     }
                 }

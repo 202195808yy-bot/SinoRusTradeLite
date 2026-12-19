@@ -50,7 +50,7 @@
     <string name="rfq_qty_range">Диапазон партии: %1$d — %2$d %3$s</string>
     <string name="rfq_draft_hint">Черновик сохраняется локально в Room SQLite (tradelite.db)</string>
     <string name="rfq_next_btn">Далее: сравнить оферты →</string>
-    <string name="compare_title">Сравнение оферт поставщиков (UC-04)</string>
+    <string name="compare_title">Сравнение оферт поставщиков</string>
     <string name="compare_best_badge">Лучшая цена</string>
     <string name="compare_sup_1">Хэйлунцзян Текстиль</string>
     <string name="compare_meta_1">Срок 12 дн. · FOB Далянь · Рейтинг 4.8 ★</string>
@@ -58,7 +58,7 @@
     <string name="compare_meta_2">Срок 9 дн. · FOB Циндао · Рейтинг 4.5 ★</string>
     <string name="compare_sup_3">Цзянсу Коттон</string>
     <string name="compare_meta_3">Срок 7 дн. · FOB Шанхай · Рейтинг 4.2 ★</string>
-    <string name="compare_confirm_btn">Подтвердить оферту и создать заказ (¥ 82 300) →</string>
+    <string name="compare_confirm_btn">Подтвердить оферту и создать заказ (%1$s %2$s) →</string>
     <string name="order_create_title">Оформление заказа (UC-04/05)</string>
     <string name="order_cat_default">Текстильное сырьё (CAT-01)</string>
     <string name="order_cat_label">Категория товара (с поиском)</string>
@@ -242,12 +242,16 @@
     <string name="rfq_filter_placeholder">Поиск по номеру, контрагенту, дате…</string>
     <string name="rfq_sort_price">По цене</string>
     <string name="rfq_sort_lead">По сроку</string>
-    <string name="offer_submit_title">Подача оферты поставщиком (UC-02)</string>
-    <string name="offer_price_label">Цена оферты (CNY)</string>
+    <string name="offer_submit_title">Подача оферты поставщиком</string>
+    <string name="offer_price_label">Цена оферты (%1$s)</string>
     <string name="offer_moq_label">Мин. партия (MOQ)</string>
     <string name="offer_lead_days_label">Срок поставки (дн.)</string>
     <string name="offer_valid_until_label">Действует до</string>
     <string name="offer_submit_btn">Отправить оферту</string>
+    <string name="offer_price_invalid_error">Цена оферты должна быть числом больше 0</string>
+    <string name="offer_moq_invalid_error">Мин. партия (MOQ) должна быть больше 0</string>
+    <string name="offer_lead_invalid_error">Срок поставки должен быть не менее 1 дня</string>
+    <string name="offer_rfq_summary_target">Целевая цена: %1$s %2$s</string>
     <string name="order_filter_placeholder">Поиск по номеру, контрагенту, дате…</string>
     <string name="order_tab_stages">Этапы</string>
     <string name="order_tab_shipments">Партии</string>

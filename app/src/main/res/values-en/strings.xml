@@ -50,7 +50,7 @@
     <string name="rfq_qty_range">Order Quantity Range: %1$d — %2$d %3$s</string>
     <string name="rfq_draft_hint">Draft auto-saved in local Room SQLite (tradelite.db)</string>
     <string name="rfq_next_btn">Next: Compare Supplier Offers →</string>
-    <string name="compare_title">Supplier Offers Comparison (UC-04)</string>
+    <string name="compare_title">Supplier Offers Comparison</string>
     <string name="compare_best_badge">Best Offer</string>
     <string name="compare_sup_1">Heilongjiang Textile Co.</string>
     <string name="compare_meta_1">Lead time 12d · FOB Dalian · Rating 4.8 ★</string>
@@ -58,7 +58,7 @@
     <string name="compare_meta_2">Lead time 9d · FOB Qingdao · Rating 4.5 ★</string>
     <string name="compare_sup_3">Jiangsu Cotton Group</string>
     <string name="compare_meta_3">Lead time 7d · FOB Shanghai · Rating 4.2 ★</string>
-    <string name="compare_confirm_btn">Confirm Offer &amp; Create Order (¥ 82 300) →</string>
+    <string name="compare_confirm_btn">Confirm Offer &amp; Create Order (%1$s %2$s) →</string>
     <string name="order_create_title">Order Confirmation (UC-04/05)</string>
     <string name="order_cat_default">Textile Materials (CAT-01)</string>
     <string name="order_cat_label">Product Category (Searchable)</string>
@@ -242,12 +242,16 @@
     <string name="rfq_filter_placeholder">Filter by RFQ #, counterparty, or date…</string>
     <string name="rfq_sort_price">Sort by Price</string>
     <string name="rfq_sort_lead">Sort by Lead Time</string>
-    <string name="offer_submit_title">Submit Supplier Offer (UC-02)</string>
-    <string name="offer_price_label">Offer Price (CNY)</string>
+    <string name="offer_submit_title">Submit Supplier Offer</string>
+    <string name="offer_price_label">Offer Price (%1$s)</string>
     <string name="offer_moq_label">Min Order Qty (MOQ)</string>
     <string name="offer_lead_days_label">Lead Time (days)</string>
     <string name="offer_valid_until_label">Valid Until</string>
     <string name="offer_submit_btn">Submit Offer</string>
+    <string name="offer_price_invalid_error">Offer price must be a number greater than 0</string>
+    <string name="offer_moq_invalid_error">Minimum order qty (MOQ) must be greater than 0</string>
+    <string name="offer_lead_invalid_error">Lead time must be at least 1 day</string>
+    <string name="offer_rfq_summary_target">Target Price: %1$s %2$s</string>
     <string name="order_filter_placeholder">Search order #, counterparty, or date…</string>
     <string name="order_tab_stages">Stages</string>
     <string name="order_tab_shipments">Shipments</string>

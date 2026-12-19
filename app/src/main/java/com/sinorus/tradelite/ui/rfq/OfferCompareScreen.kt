@@ -1,6 +1,7 @@
 package com.sinorus.tradelite.ui.rfq
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,7 +43,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
+import com.sinorus.tradelite.core.formatQtyDisplay
 import com.sinorus.tradelite.core.localizedStatus
+import com.sinorus.tradelite.core.localizedUnit
 import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.pickTranslatedTitle
@@ -58,9 +61,11 @@ import com.sinorus.tradelite.core.designsystem.StatusAmberSoft
 import com.sinorus.tradelite.core.designsystem.StatusGreen
 import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
 import com.sinorus.tradelite.core.designsystem.StatusRed
+import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.ui.TradeAppViewModel
+import java.time.LocalDate
 
 @Composable
 fun OfferCompareScreen(
@@ -80,13 +85,6 @@ fun OfferCompareScreen(
     var sortMode by remember { mutableStateOf("price") }
     var selectedIndex by remember { mutableIntStateOf(0) }
 
-    // FR-012 (UC-02): Supplier offer submission fields
-    var offerPrice by remember { mutableStateOf("81500.00") }
-    var offerMoq by remember { mutableStateOf("500.000") }
-    var offerLeadDays by remember { mutableStateOf("14") }
-    var offerIncoterms by remember { mutableStateOf("CIF") }
-    var offerValidUntil by remember { mutableStateOf("2026-12-31") }
-
     val filteredRequests = state.requests.filter { req ->
         val matchesStatus = statusFilter == "all" || req.status.equals(statusFilter, ignoreCase = true)
         val q = filterQuery.trim().lowercase()
@@ -100,6 +98,26 @@ fun OfferCompareScreen(
             (req.createdAt ?: "").lowercase().contains(q)
         matchesStatus && matchesQuery
     }
+
+    val activeReq = filteredRequests.firstOrNull { it.id == state.activeRequestId }
+        ?: state.requests.firstOrNull { it.id == state.activeRequestId }
+        ?: filteredRequests.firstOrNull()
+    val activeReqId = activeReq?.id
+    val isRfqConfirmed = activeReq?.status.equals("confirmed", ignoreCase = true)
+
+    // FR-012 (UC-02): Supplier offer submission fields synced to selected RFQ
+    var offerPrice by remember(activeReqId) { mutableStateOf(activeReq?.targetPrice?.takeIf { it.isNotBlank() } ?: "80000.00") }
+    var offerCurrency by remember(activeReqId) { mutableStateOf(activeReq?.currency?.takeIf { it.isNotBlank() } ?: "CNY") }
+    var offerMoq by remember(activeReqId) { mutableStateOf(formatQtyDisplay(activeReq?.qtyMin ?: activeReq?.qty).ifEmpty { "500" }) }
+    var offerLeadDays by remember(activeReqId) { mutableStateOf("14") }
+    var offerIncoterms by remember(activeReqId) { mutableStateOf(activeReq?.incoterms?.takeIf { it.isNotBlank() } ?: "CIF") }
+    var offerValidUntil by remember(activeReqId) { mutableStateOf(LocalDate.now().plusDays(14).toString()) }
+    var localError by remember(activeReqId) { mutableStateOf<String?>(null) }
+
+    val priceInvalidError = stringResource(R.string.offer_price_invalid_error)
+    val moqInvalidError = stringResource(R.string.offer_moq_invalid_error)
+    val leadInvalidError = stringResource(R.string.offer_lead_invalid_error)
+    val dateInvalidError = stringResource(R.string.rfq_date_invalid_error)
 
     val offers = if (sortMode == "lead") {
         state.offers.sortedBy { it.leadDays }
@@ -169,19 +187,50 @@ fun OfferCompareScreen(
         }
 
         state.bannerMessage?.let { msg ->
-            Surface(shape = RoundedCornerShape(10.dp), color = StatusGreenSoft, modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StatusGreenSoft,
+                modifier = Modifier.fillMaxWidth().clickable { viewModel.clearBanner() }
+            ) {
                 Text(pickBilingualMessage(currentLang, msg), color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
             }
         }
-        state.errorMessage?.let { err ->
-            Text(pickBilingualMessage(currentLang, err), color = StatusRed, style = MaterialTheme.typography.bodySmall)
+        (localError ?: state.errorMessage)?.let { err ->
+            Surface(shape = RoundedCornerShape(10.dp), color = StatusRedSoft, modifier = Modifier.fillMaxWidth()) {
+                Text(pickBilingualMessage(currentLang, err), color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+            }
         }
 
-        val activeReq = filteredRequests.firstOrNull { it.id == state.activeRequestId }
-            ?: state.requests.firstOrNull { it.id == state.activeRequestId }
-            ?: filteredRequests.firstOrNull()
-        val activeReqId = activeReq?.id
-        val isRfqConfirmed = activeReq?.status.equals("confirmed", ignoreCase = true)
+        activeReq?.let { req ->
+            val reqTitle = pickTranslatedTitle(currentLang, req.title, req.titleTranslated, req.number)
+            val unitLabel = localizedUnit(currentLang, req.unit)
+            val qtyDisplay = if (!req.qtyMin.isNullOrBlank() && !req.qtyMax.isNullOrBlank() && req.qtyMin != req.qtyMax) {
+                "${formatQtyDisplay(req.qtyMin)}–${formatQtyDisplay(req.qtyMax)} $unitLabel"
+            } else {
+                "${formatQtyDisplay(req.qty)} $unitLabel"
+            }
+            val buyerCompany = pickByLang(currentLang, req.companyNameCn, req.companyNameRu, "")
+            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(req.number, color = BrandBlue, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        PillBadge(localizedStatus(req.status), if (isRfqConfirmed) StatusAmberSoft else BrandBlueSoft, if (isRfqConfirmed) StatusAmber else BrandBlue)
+                    }
+                    Text("$reqTitle · $qtyDisplay", color = TextMain, fontWeight = FontWeight.Bold)
+                    if (buyerCompany.isNotBlank()) {
+                        Text(buyerCompany, color = TextMuted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    val metaParts = buildList {
+                        req.targetPrice?.takeIf { it.isNotBlank() }?.let { add(stringResource(R.string.offer_rfq_summary_target, it, req.currency)) }
+                        req.incoterms?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        req.deadline?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                    if (metaParts.isNotEmpty()) {
+                        Text(metaParts.joinToString(" · "), color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
 
         if (isRfqConfirmed) {
             Surface(shape = RoundedCornerShape(10.dp), color = StatusAmberSoft, modifier = Modifier.fillMaxWidth()) {
@@ -202,56 +251,92 @@ fun OfferCompareScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedTextField(
                             value = offerPrice,
-                            onValueChange = { offerPrice = it },
-                            label = { Text(stringResource(R.string.offer_price_label)) },
+                            onValueChange = { offerPrice = it; localError = null },
+                            label = { Text(stringResource(R.string.offer_price_label, offerCurrency)) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
                             value = offerMoq,
-                            onValueChange = { offerMoq = it },
+                            onValueChange = { offerMoq = it; localError = null },
                             label = { Text(stringResource(R.string.offer_moq_label)) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    Text(stringResource(R.string.rfq_currency_label), style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("CNY", "RUB", "USD").forEach { cur ->
+                            FilterChip(
+                                selected = offerCurrency == cur,
+                                onClick = { offerCurrency = cur },
+                                label = { Text(cur, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                    Text(stringResource(R.string.rfq_incoterms_label), style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("CIF", "FOB", "EXW", "DAP", "DDP").forEach { term ->
+                            FilterChip(
+                                selected = offerIncoterms == term,
+                                onClick = { offerIncoterms = term },
+                                label = { Text(term, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedTextField(
                             value = offerLeadDays,
-                            onValueChange = { offerLeadDays = it.filter { ch -> ch.isDigit() } },
+                            onValueChange = { offerLeadDays = it.filter { ch -> ch.isDigit() }; localError = null },
                             label = { Text(stringResource(R.string.offer_lead_days_label)) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
-                            value = offerIncoterms,
-                            onValueChange = { offerIncoterms = it.take(8) },
-                            label = { Text(stringResource(R.string.rfq_incoterms_label)) },
+                            value = offerValidUntil,
+                            onValueChange = { offerValidUntil = it; localError = null },
+                            label = { Text(stringResource(R.string.offer_valid_until_label)) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    OutlinedTextField(
-                        value = offerValidUntil,
-                        onValueChange = { offerValidUntil = it },
-                        label = { Text(stringResource(R.string.offer_valid_until_label)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                     Button(
+                        enabled = !state.isLoading,
                         onClick = {
+                            val p = offerPrice.trim().toDoubleOrNull()
+                            if (p == null || p <= 0.0) {
+                                localError = priceInvalidError
+                                return@Button
+                            }
+                            val m = offerMoq.trim().toDoubleOrNull()
+                            if (m == null || m <= 0.0) {
+                                localError = moqInvalidError
+                                return@Button
+                            }
+                            val ld = offerLeadDays.trim().toIntOrNull()
+                            if (ld == null || ld < 1) {
+                                localError = leadInvalidError
+                                return@Button
+                            }
+                            val vu = offerValidUntil.trim()
+                            if (runCatching { LocalDate.parse(vu) }.isFailure) {
+                                localError = dateInvalidError
+                                return@Button
+                            }
+                            localError = null
                             viewModel.submitOffer(
                                 requestId = activeReqId,
-                                price = offerPrice.ifBlank { "80000.00" },
-                                moq = offerMoq.ifBlank { "100.000" },
-                                leadDays = offerLeadDays.toIntOrNull() ?: 14,
+                                price = offerPrice.trim(),
+                                currency = offerCurrency,
+                                moq = offerMoq.trim(),
+                                leadDays = ld,
                                 incoterms = offerIncoterms.ifBlank { "CIF" },
-                                validUntil = offerValidUntil.ifBlank { "2026-12-31" }
+                                validUntil = vu
                             )
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(stringResource(R.string.offer_submit_btn))
+                        Text(if (state.isLoading) stringResource(R.string.connecting_label) else stringResource(R.string.offer_submit_btn))
                     }
                 }
             }
@@ -306,7 +391,7 @@ fun OfferCompareScreen(
                         }
                         Text("${offer.price} ${offer.currency}", color = BrandBlue, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         PillBadge(
-                            stringResource(R.string.compare_offer_meta, offer.incoterms, offer.leadDays, offer.moq, localizedStatus(offer.status)),
+                            stringResource(R.string.compare_offer_meta, offer.incoterms, offer.leadDays, formatQtyDisplay(offer.moq), localizedStatus(offer.status)),
                             StatusAmberSoft,
                             StatusAmber
                         )
@@ -317,7 +402,7 @@ fun OfferCompareScreen(
             val chosen = offers.getOrNull(selectedIndex)
             if (chosen != null && roleCode == "buyer" && !isRfqConfirmed) {
                 PrimaryBottomButton(
-                    text = stringResource(R.string.compare_confirm_btn),
+                    text = stringResource(R.string.compare_confirm_btn, chosen.price, chosen.currency),
                     onClick = {
                         viewModel.selectOfferForSigning(chosen)
                         onConfirmOffer()

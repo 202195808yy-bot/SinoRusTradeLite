@@ -160,6 +160,7 @@ class TradeAppViewModel @Inject constructor(
     fun submitOffer(
         requestId: Long,
         price: String,
+        currency: String = "CNY",
         moq: String,
         leadDays: Int,
         incoterms: String,
@@ -167,10 +168,11 @@ class TradeAppViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val reqNumber = _uiState.value.requests.firstOrNull { it.id == requestId }?.number ?: "#$requestId"
             val res = repo.createOffer(
                 requestId = requestId,
                 price = price,
-                currency = "CNY",
+                currency = currency,
                 moq = moq,
                 leadDays = leadDays,
                 incoterms = incoterms,
@@ -182,7 +184,7 @@ class TradeAppViewModel @Inject constructor(
                     it.copy(
                         isLoading = false,
                         offers = offers,
-                        bannerMessage = tr("报价单已提交 (#${it.activeRequestId ?: requestId})", "Коммерческое предложение отправлено (#${it.activeRequestId ?: requestId})", "Offer submitted (#${it.activeRequestId ?: requestId})")
+                        bannerMessage = tr("报价单已提交（$reqNumber）", "Коммерческое предложение отправлено ($reqNumber)", "Offer submitted ($reqNumber)")
                     )
                 }
                 refreshAll()

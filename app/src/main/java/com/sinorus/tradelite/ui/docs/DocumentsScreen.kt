@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -226,8 +227,9 @@ fun DocumentsScreen(
                     color = TextMain
                 )
                 if (activeOrder != null) {
+                    val docUnit = if (lang == "zh") "份单证" else if (lang == "ru") "док." else "docs"
                     Text(
-                        text = "${activeOrder.number} · ${state.documents.size} docs",
+                        text = "${activeOrder.number} · ${state.documents.size} $docUnit",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted
                     )
@@ -250,12 +252,12 @@ fun DocumentsScreen(
             }
         }
 
-        // FR-024: 30-day Expiry Alert Banner
+        // FR-024: 30-day Expiry Alert Banner (compact single-line)
         if (expiringCount > 0) {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = StatusAmberSoft),
                 border = BorderStroke(1.dp, StatusAmber.copy(alpha = 0.35f))
@@ -263,7 +265,7 @@ fun DocumentsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -275,14 +277,20 @@ fun DocumentsScreen(
                             imageVector = Icons.Default.Warning,
                             contentDescription = null,
                             tint = StatusAmber,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = stringResource(R.string.fm5_expiring_banner, expiringCount),
+                            text = when (lang) {
+                                "ru" -> "$expiringCount док. истекают за 30 дн."
+                                "en" -> "$expiringCount doc(s) expiring within 30d"
+                                else -> "$expiringCount 份单证 30 天内到期"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = StatusAmber
+                            color = StatusAmber,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     TextButton(
@@ -292,7 +300,11 @@ fun DocumentsScreen(
                         }
                     ) {
                         Text(
-                            text = stringResource(R.string.fm5_expiring_filter_btn),
+                            text = when (lang) {
+                                "ru" -> "Показать"
+                                "en" -> "View"
+                                else -> "查看"
+                            },
                             color = StatusAmber,
                             fontWeight = FontWeight.Bold
                         )
@@ -359,13 +371,34 @@ fun DocumentsScreen(
 
         // Feedback Banners
         state.bannerMessage?.let { msg ->
-            Box(
+            val compactMsg = msg.replace(Regex("\\S{24,}")) { m ->
+                val v = m.value
+                v.take(10) + "…" + v.takeLast(6)
+            }
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(BrandBlueSoft)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clickable { viewModel.clearBanner() }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(text = msg, style = MaterialTheme.typography.bodySmall, color = BrandBlue)
+                Text(
+                    text = compactMsg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BrandBlue,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "✕",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = BrandBlue,
+                    modifier = Modifier.padding(start = 10.dp)
+                )
             }
         }
         state.errorMessage?.let { err ->
@@ -438,8 +471,8 @@ fun DocumentsScreen(
 
                             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -454,7 +487,7 @@ fun DocumentsScreen(
                                                 imageVector = Icons.Default.Description,
                                                 contentDescription = null,
                                                 tint = BrandBlue,
-                                                modifier = Modifier.size(20.dp)
+                                                modifier = Modifier.size(19.dp)
                                             )
                                             Spacer(Modifier.width(8.dp))
                                             Text(
@@ -494,17 +527,15 @@ fun DocumentsScreen(
                                                 fg = BrandBlue
                                             )
                                         }
+                                        val expiryPart = if (!doc.expiresAt.isNullOrBlank()) {
+                                            when (lang) {
+                                                "ru" -> " · Годен до ${doc.expiresAt}"
+                                                "en" -> " · Valid until ${doc.expiresAt}"
+                                                else -> " · 有效期至 ${doc.expiresAt}"
+                                            }
+                                        } else ""
                                         Text(
-                                            text = "${doc.sizeKb} KB · SHA ${doc.fileHash.take(10)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = TextMuted
-                                        )
-                                    }
-
-                                    if (!doc.expiresAt.isNullOrBlank()) {
-                                        Text(
-                                            text = "Exp: ${doc.expiresAt}",
+                                            text = "${doc.sizeKb} KB$expiryPart",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (doc.isExpired) StatusRed else TextMuted
                                         )

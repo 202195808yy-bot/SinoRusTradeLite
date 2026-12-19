@@ -208,7 +208,7 @@ fun ScannerScreen(
                         onCameraReady = { boundCamera = it },
                         onBarcodeDetected = { rawValue ->
                             val now = System.currentTimeMillis()
-                            if (rawValue.isNotBlank() && (rawValue != lastScannedCode || now - lastScanTimestamp > 3500L)) {
+                            if (rawValue.isNotBlank() && (rawValue != lastScannedCode || now - lastScanTimestamp > 15_000L)) {
                                 lastScannedCode = rawValue
                                 lastScanTimestamp = now
                                 manualCode = rawValue

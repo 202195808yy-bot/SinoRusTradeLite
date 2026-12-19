@@ -452,6 +452,7 @@ fun HomeScreen(
             }
         val mergedEvents = (syntheticRfqEvents + state.dashboard.recentEvents)
             .sortedByDescending { it.timestamp }
+            .distinctBy { "${it.eventType}|${it.orderNumber}|${it.titleZh}|${formatShortEventTime(it.timestamp)}" }
             .take(10)
 
         if (mergedEvents.isEmpty()) {
@@ -481,11 +482,7 @@ fun HomeScreen(
                     visibleEvents.forEachIndexed { idx, ev ->
                         val isLast = idx == visibleEvents.lastIndex
                         val rawTitle = pickByLang(currentLang, ev.titleZh, ev.titleRu, ev.titleEn)
-                        val evTitle = if (currentLang == "zh" && rawTitle.contains("влагозащитная обмотка")) {
-                            "异常事件（包装核查）：后贝加尔斯克口岸过境前需对 3 号托盘增加防潮缠膜加固"
-                        } else {
-                            rawTitle
-                        }
+                        val evTitle = humanizeFeedTitle(rawTitle, currentLang)
                         val shortTs = formatShortEventTime(ev.timestamp)
                         val actorLabel = pickBilingualMessage(currentLang, ev.actorName)
                         val dotColor = when (ev.eventType.lowercase()) {
@@ -664,6 +661,30 @@ private fun formatShortEventTime(raw: String): String {
     } else {
         normalized.take(16)
     }
+}
+
+private fun humanizeFeedTitle(rawTitle: String, lang: String): String {
+    if (lang == "zh" && rawTitle.contains("влагозащитная обмотка")) {
+        return "异常事件（包装核查）：后贝加尔斯克口岸过境前需对 3 号托盘增加防潮缠膜加固"
+    }
+    if (rawTitle.contains("EAN/QR:") || (rawTitle.contains("fn=") && rawTitle.contains("s="))) {
+        val batch = Regex("PL-\\d{4}-\\d+").find(rawTitle)?.value
+        val amt = Regex("s=([0-9]+(?:\\.[0-9]+)?)").find(rawTitle)?.groupValues?.getOrNull(1)
+        return if (amt != null) {
+            when (lang) {
+                "ru" -> if (batch != null) "Партия $batch: привязан чек по QR ($amt)" else "Привязан чек по QR ($amt)"
+                "en" -> if (batch != null) "Batch $batch: receipt QR bound ($amt)" else "Receipt QR bound ($amt)"
+                else -> if (batch != null) "批次 $batch 扫码登记票据凭证（金额 $amt）" else "扫码登记票据凭证（金额 $amt）"
+            }
+        } else {
+            when (lang) {
+                "ru" -> if (batch != null) "Партия $batch: выполнено сканирование" else "Выполнено сканирование партии"
+                "en" -> if (batch != null) "Batch $batch: scan verified" else "Batch scan verified"
+                else -> if (batch != null) "批次 $batch 完成扫码核验" else "已完成批次扫码核验"
+            }
+        }
+    }
+    return rawTitle
 }
 
 @Composable

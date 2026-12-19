@@ -142,3 +142,65 @@ fun localizedUnit(lang: String, rawUnit: String?): String {
         else -> u
     }
 }
+
+fun localizedIncotermsChip(lang: String, code: String?): String {
+    val c = code?.trim()?.uppercase().orEmpty()
+    if (c.isEmpty()) return ""
+    return when (c) {
+        "CIF" -> when (lang) {
+            "zh" -> "CIF 到岸价"
+            "ru" -> "CIF (фрахт+страх.)"
+            else -> "CIF (Ins. & Freight)"
+        }
+        "FOB" -> when (lang) {
+            "zh" -> "FOB 离岸价"
+            "ru" -> "FOB (борт судна)"
+            else -> "FOB (Free On Board)"
+        }
+        "EXW" -> when (lang) {
+            "zh" -> "EXW 工厂交货"
+            "ru" -> "EXW (со склада)"
+            else -> "EXW (Ex Works)"
+        }
+        "DAP" -> when (lang) {
+            "zh" -> "DAP 目的地交货"
+            "ru" -> "DAP (до пункта)"
+            else -> "DAP (At Place)"
+        }
+        "DDP" -> when (lang) {
+            "zh" -> "DDP 完税交货"
+            "ru" -> "DDP (с пошлинами)"
+            else -> "DDP (Duty Paid)"
+        }
+        else -> c
+    }
+}
+
+fun localizedIncotermsHint(lang: String, code: String?): String = when (code?.trim()?.uppercase()) {
+    "CIF" -> when (lang) {
+        "zh" -> "CIF（到岸价）：卖方承担海运运费及保险至目的港"
+        "ru" -> "CIF (Стоимость, страхование и фрахт): продавец оплачивает доставку и страховку до порта назначения"
+        else -> "CIF (Cost, Insurance & Freight): Seller covers freight and insurance to destination port"
+    }
+    "FOB" -> when (lang) {
+        "zh" -> "FOB（离岸价）：卖方负责装船，买方承担后续海运与保险"
+        "ru" -> "FOB (Франко борт): продавец грузит на судно, дальнейший фрахт и страховка за покупателем"
+        else -> "FOB (Free On Board): Seller loads goods on vessel; buyer covers ocean freight & insurance"
+    }
+    "EXW" -> when (lang) {
+        "zh" -> "EXW（工厂交货）：买方在卖方工厂提货并承担全程运输与清关"
+        "ru" -> "EXW (Франко завод): покупатель забирает товар со склада продавца и берёт на себя всю логистику"
+        else -> "EXW (Ex Works): Buyer collects goods at seller's premises and handles all shipping & customs"
+    }
+    "DAP" -> when (lang) {
+        "zh" -> "DAP（目的地交货）：卖方运至指定地点，买方负责进口清关与关税"
+        "ru" -> "DAP (Поставка в месте назначения): продавец везёт до пункта назначения, импортные пошлины за покупателем"
+        else -> "DAP (Delivered at Place): Seller delivers to named destination; buyer handles import customs & duties"
+    }
+    "DDP" -> when (lang) {
+        "zh" -> "DDP（完税后交货）：卖方承担全程运费、保险及目的国进口关税"
+        "ru" -> "DDP (Поставка с оплатой пошлин): продавец оплачивает доставку, страховку и все импортные пошлины"
+        else -> "DDP (Delivered Duty Paid): Seller covers all shipping, insurance, and destination import duties"
+    }
+    else -> ""
+}

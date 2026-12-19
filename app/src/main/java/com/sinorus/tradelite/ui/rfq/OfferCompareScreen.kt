@@ -45,6 +45,8 @@ import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.formatQtyDisplay
 import com.sinorus.tradelite.core.localizedStatus
+import com.sinorus.tradelite.core.localizedIncotermsChip
+import com.sinorus.tradelite.core.localizedIncotermsHint
 import com.sinorus.tradelite.core.localizedUnit
 import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
@@ -222,7 +224,7 @@ fun OfferCompareScreen(
                     }
                     val metaParts = buildList {
                         req.targetPrice?.takeIf { it.isNotBlank() }?.let { add(stringResource(R.string.offer_rfq_summary_target, it, req.currency)) }
-                        req.incoterms?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        req.incoterms?.takeIf { it.isNotBlank() }?.let { add(localizedIncotermsChip(currentLang, it)) }
                         req.deadline?.takeIf { it.isNotBlank() }?.let { add(it) }
                     }
                     if (metaParts.isNotEmpty()) {
@@ -280,9 +282,13 @@ fun OfferCompareScreen(
                             FilterChip(
                                 selected = offerIncoterms == term,
                                 onClick = { offerIncoterms = term },
-                                label = { Text(term, style = MaterialTheme.typography.labelSmall) }
+                                label = { Text(localizedIncotermsChip(currentLang, term), style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                             )
                         }
+                    }
+                    val offerIncotermsHint = localizedIncotermsHint(currentLang, offerIncoterms)
+                    if (offerIncotermsHint.isNotBlank()) {
+                        Text(offerIncotermsHint, style = MaterialTheme.typography.labelSmall, color = TextMuted)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedTextField(

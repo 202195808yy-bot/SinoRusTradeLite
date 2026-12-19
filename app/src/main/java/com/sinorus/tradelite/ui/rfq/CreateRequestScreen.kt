@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.formatQtyDisplay
+import com.sinorus.tradelite.core.localizedIncotermsChip
+import com.sinorus.tradelite.core.localizedIncotermsHint
 import com.sinorus.tradelite.core.localizedUnit
 import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
@@ -324,8 +326,16 @@ fun CreateRequestScreen(
                 Text(stringResource(R.string.rfq_incoterms_label), style = MaterialTheme.typography.labelMedium, color = TextMuted)
                 Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("CIF", "FOB", "EXW", "DAP", "DDP").forEach { term ->
-                        FilterChip(selected = incoterms == term, onClick = { incoterms = term }, label = { Text(term, style = MaterialTheme.typography.labelSmall) })
+                        FilterChip(
+                            selected = incoterms == term,
+                            onClick = { incoterms = term },
+                            label = { Text(localizedIncotermsChip(currentLang, term), style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                        )
                     }
+                }
+                val incotermsHint = localizedIncotermsHint(currentLang, incoterms)
+                if (incotermsHint.isNotBlank()) {
+                    Text(incotermsHint, style = MaterialTheme.typography.labelSmall, color = TextMuted)
                 }
                 OutlinedTextField(value = shipDate, onValueChange = { shipDate = it; localError = null }, label = { Text(stringResource(R.string.order_ship_date_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
 

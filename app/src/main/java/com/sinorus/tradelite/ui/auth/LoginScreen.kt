@@ -28,17 +28,22 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,20 +55,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
-import com.sinorus.tradelite.core.localizedRole
 import com.sinorus.tradelite.core.pickBilingualMessage
+import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.designsystem.BrandBlue
-import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardBorder
 import com.sinorus.tradelite.core.designsystem.CardWhite
 import com.sinorus.tradelite.core.designsystem.CleanWhiteCard
-import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.PrimaryBottomButton
 import com.sinorus.tradelite.core.designsystem.StatusGreen
 import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
@@ -71,6 +74,7 @@ import com.sinorus.tradelite.core.designsystem.StatusRed
 import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
+import kotlinx.coroutines.delay
 
 @Composable
 fun LoginScreen(
@@ -84,24 +88,33 @@ fun LoginScreen(
 
     val languages = listOf("zh" to "中文", "ru" to "Русский", "en" to "EN")
     val demoRoles = listOf(
-        stringResource(R.string.role_r1) to "buyer_ivan@tradelite.local",
-        (if (currentLang == "zh") "R2 黑龙江纺织" else if (currentLang == "en") "R2 HLJ Textile" else "R2 Хэйлунцзян Текстиль") to "supplier_li@tradelite.local",
-        (if (currentLang == "zh") "R2 深圳华创电子" else if (currentLang == "en") "R2 SZ Huachuang" else "R2 Шэньчжэнь Хуачуан") to "supplier_chen@tradelite.local",
-        (if (currentLang == "zh") "R2 哈尔滨精密机电" else if (currentLang == "en") "R2 Harbin Machinery" else "R2 Харбин Машиностроение") to "supplier_zhang@tradelite.local",
-        (if (currentLang == "zh") "R2 义乌恒通百货" else if (currentLang == "en") "R2 Yiwu Hengtong" else "R2 Иу Хэнтун") to "supplier_wang@tradelite.local",
-        stringResource(R.string.role_r3) to "logistics_sergey@tradelite.local",
-        stringResource(R.string.role_r4) to "customs_elena@tradelite.local",
-        stringResource(R.string.role_r5) to "finance_olga@tradelite.local",
-        stringResource(R.string.role_r6) to "admin_yao@tradelite.local"
+        pickByLang(currentLang, "采购商 · 弗拉基米尔纺织", "Закупщик · Владимир Текстиль", "Buyer · Vladimir Textile") to "buyer_ivan@tradelite.local",
+        pickByLang(currentLang, "供应商 · 黑龙江纺织", "Поставщик · Хэйлунцзян Текстиль", "Supplier · HLJ Textile") to "supplier_li@tradelite.local",
+        pickByLang(currentLang, "供应商 · 深圳华创电子", "Поставщик · Шэньчжэнь Хуачуан", "Supplier · SZ Huachuang") to "supplier_chen@tradelite.local",
+        pickByLang(currentLang, "供应商 · 哈尔滨精密机电", "Поставщик · Харбин Машиностроение", "Supplier · Harbin Machinery") to "supplier_zhang@tradelite.local",
+        pickByLang(currentLang, "供应商 · 义乌恒通百货", "Поставщик · Иу Хэнтун", "Supplier · Yiwu Hengtong") to "supplier_wang@tradelite.local",
+        pickByLang(currentLang, "物流 · 欧亚跨境物流", "Логист · ЕвразияТрансЛогистик", "Logistics · EurasiaTrans") to "logistics_sergey@tradelite.local",
+        pickByLang(currentLang, "清关 · 欧亚跨境物流", "Таможня · ЕвразияТрансЛогистик", "Customs · EurasiaTrans") to "customs_elena@tradelite.local",
+        pickByLang(currentLang, "财务 · 弗拉基米尔纺织", "Финансы · Владимир Текстиль", "Finance · Vladimir Textile") to "finance_olga@tradelite.local",
+        pickByLang(currentLang, "系统管理员", "Администратор", "System Admin") to "admin_yao@tradelite.local"
     )
 
     var email by remember { mutableStateOf("buyer_ivan@tradelite.local") }
     var password by remember { mutableStateOf("TradeLite2026!") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var otpCode by remember { mutableStateOf("") }
+    var otpCooldown by remember { mutableIntStateOf(0) }
     var useOtpMode by remember { mutableStateOf(false) }
     var serverUrl by remember(savedBaseUrl) { mutableStateOf(savedBaseUrl) }
     var showDemoAccounts by remember { mutableStateOf(false) }
     var showServerConfig by remember { mutableStateOf(false) }
+
+    LaunchedEffect(otpCooldown) {
+        if (otpCooldown > 0) {
+            delay(1000L)
+            otpCooldown -= 1
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -213,7 +226,16 @@ fun LoginScreen(
                         value = password,
                         onValueChange = { password = it },
                         label = { Text(stringResource(R.string.login_password_label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = null,
+                                    tint = TextMuted
+                                )
+                            }
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -231,13 +253,18 @@ fun LoginScreen(
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedButton(
+                            enabled = otpCooldown == 0 && !uiState.isLoading,
                             onClick = {
                                 viewModel.updateBaseUrl(serverUrl)
+                                otpCooldown = 60
                                 viewModel.requestOtp(email) { demo -> otpCode = demo }
                             },
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text(stringResource(R.string.login_send_otp), style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = if (otpCooldown > 0) "${otpCooldown}s" else stringResource(R.string.login_send_otp),
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                     }
                 }
@@ -305,7 +332,7 @@ fun LoginScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        // Collapsible utility row for Demo Accounts & Server Settings (keeps primary screen uncluttered)
+        // Collapsible utility row for Demo Accounts & Server Settings
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -361,6 +388,8 @@ fun LoginScreen(
                             onClick = {
                                 email = loginAddr
                                 password = "TradeLite2026!"
+                                showDemoAccounts = false
+                                viewModel.clearFeedback()
                             },
                             label = { Text(label, style = MaterialTheme.typography.labelSmall) }
                         )

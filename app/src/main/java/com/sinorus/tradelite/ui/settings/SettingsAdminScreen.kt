@@ -1,18 +1,32 @@
 package com.sinorus.tradelite.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -26,9 +40,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
@@ -42,6 +58,7 @@ import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.PrimaryBottomButton
 import com.sinorus.tradelite.core.designsystem.StatusGreen
 import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
+import com.sinorus.tradelite.core.designsystem.StatusRed
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.ui.TradeAppViewModel
@@ -59,6 +76,7 @@ fun SettingsAdminScreen(
     val session by viewModel.sessionFlow.collectAsState()
     val savedUrl by viewModel.baseUrlFlow.collectAsState()
     var urlInput by remember(savedUrl) { mutableStateOf(savedUrl) }
+    var showServerSettings by remember { mutableStateOf(false) }
     val languages = listOf("zh" to "中文", "ru" to "Русский", "en" to "English")
 
     Column(
@@ -92,17 +110,64 @@ fun SettingsAdminScreen(
             }
         }
 
+        // Profile header card with circular initial avatar
         session?.let { s ->
             val activeOrg = state.organizations.firstOrNull { it.isActive }
             val localizedCompany = activeOrg?.let { pickByLang(currentLang, it.nameCn, it.nameRu, it.nameRu) } ?: s.companyName
+            val avatarChar = s.fullName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "U"
+            val countryLabel = activeOrg?.country?.let { localizeCountry(it, currentLang) }.orEmpty()
+
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(s.fullName, fontWeight = FontWeight.Bold, color = TextMain)
-                        PillBadge(localizedRole(s.roleCode), BrandBlueSoft, BrandBlue)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .background(BrandBlueSoft, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = avatarChar,
+                            color = BrandBlue,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                    Text(s.login, style = MaterialTheme.typography.bodySmall, color = TextMuted)
-                    Text(localizedCompany, style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = s.fullName,
+                                fontWeight = FontWeight.Bold,
+                                color = TextMain,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PillBadge(localizedRole(s.roleCode), BrandBlueSoft, BrandBlue)
+                        }
+                        Text(
+                            text = if (countryLabel.isNotBlank()) "$localizedCompany · $countryLabel" else localizedCompany,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMain,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = s.login,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -115,7 +180,8 @@ fun SettingsAdminScreen(
             Triple("supplier_wang@tradelite.local", pickByLang(currentLang, "供应商 · 王磊", "Поставщик · Ван Лэй", "Supplier · Wang Lei"), pickByLang(currentLang, "义乌恒通百货", "Иу Хэнтун", "Yiwu Hengtong")),
             Triple("logistics_sergey@tradelite.local", pickByLang(currentLang, "物流 · Сергей", "Логист · Сергей", "Logistics · Sergey"), pickByLang(currentLang, "欧亚跨境物流", "ЕвразияТрансЛогистик", "EurasiaTransLogistics")),
             Triple("customs_elena@tradelite.local", pickByLang(currentLang, "清关 · Елена", "Таможня · Елена", "Customs · Elena"), pickByLang(currentLang, "欧亚跨境物流", "ЕвразияТрансЛогистик", "EurasiaTransLogistics")),
-            Triple("finance_olga@tradelite.local", pickByLang(currentLang, "财务 · Ольга", "Финансы · Ольга", "Finance · Olga"), pickByLang(currentLang, "弗拉基米尔纺织", "Владимир Текстиль", "Vladimir Textile"))
+            Triple("finance_olga@tradelite.local", pickByLang(currentLang, "财务 · Ольга", "Финансы · Ольга", "Finance · Olga"), pickByLang(currentLang, "弗拉基米尔纺织", "Владимир Текстиль", "Vladimir Textile")),
+            Triple("admin_yao@tradelite.local", pickByLang(currentLang, "管理员 · 严耀", "Админ · Янь Яо", "Admin · Yan Yao"), pickByLang(currentLang, "平台运维中心", "Платформа TradeLite", "TradeLite Platform"))
         )
         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -174,7 +240,7 @@ fun SettingsAdminScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(orgName, fontWeight = if (org.isActive) FontWeight.Bold else FontWeight.Medium, color = TextMain, style = MaterialTheme.typography.bodyMedium)
-                                    Text("${org.country} · ${localizedRole(org.roleCode)}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                    Text("${localizeCountry(org.country, currentLang)} · ${localizedRole(org.roleCode)}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                                 }
                                 if (org.isActive) {
                                     PillBadge(stringResource(R.string.org_current_badge), StatusGreenSoft, StatusGreen)
@@ -189,7 +255,7 @@ fun SettingsAdminScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             state.permissions.forEach { perm ->
-                                PillBadge(perm, BrandBlueSoft, BrandBlue)
+                                PillBadge(localizePermission(perm, currentLang), BrandBlueSoft, BrandBlue)
                             }
                         }
                     }
@@ -197,24 +263,10 @@ fun SettingsAdminScreen(
             }
         }
 
+        // Language switcher card
         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.settings_server_title), fontWeight = FontWeight.SemiBold, color = TextMain)
-                OutlinedTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(onClick = { viewModel.setBaseUrl(urlInput) }) {
-                    Text(stringResource(R.string.settings_save_reconnect))
-                }
-            }
-        }
-
-        CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.settings_lang_title), fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.settings_lang_title), fontWeight = FontWeight.SemiBold, color = TextMain)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     languages.forEach { (code, label) ->
                         FilterChip(
@@ -233,14 +285,111 @@ fun SettingsAdminScreen(
             }
         }
 
-        CleanWhiteCard(modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.settings_db), modifier = Modifier.padding(14.dp)) }
-        PrimaryBottomButton(text = stringResource(R.string.settings_sync_btn), onClick = onOpenSync)
+        // Combined Offline Data & Sync card
+        CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = pickByLang(currentLang, "离线数据与同步", "Офлайн-данные и синхронизация", "Offline Data & Sync"),
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
+                Text(
+                    text = stringResource(R.string.settings_db),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted
+                )
+                PrimaryBottomButton(text = stringResource(R.string.settings_sync_btn), onClick = onOpenSync)
+            }
+        }
+
+        // Collapsible Advanced Server Settings (hidden by default to prevent accidental edits)
+        CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showServerSettings = !showServerSettings },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Outlined.Tune, contentDescription = null, tint = TextMuted, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = pickByLang(currentLang, "高级连接设置（API 地址）", "Расширенные настройки (API)", "Advanced Connection (API)"),
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextMain,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    Icon(
+                        imageVector = if (showServerSettings) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = TextMuted
+                    )
+                }
+                AnimatedVisibility(visible = showServerSettings) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_server_title),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                        OutlinedTextField(
+                            value = urlInput,
+                            onValueChange = { urlInput = it },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(onClick = { viewModel.setBaseUrl(urlInput) }) {
+                            Text(stringResource(R.string.settings_save_reconnect))
+                        }
+                    }
+                }
+            }
+        }
+
         OutlinedButton(
             onClick = {
                 viewModel.logout()
                 onLogout()
             },
+            border = BorderStroke(1.dp, StatusRed.copy(alpha = 0.6f)),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusRed),
             modifier = Modifier.fillMaxWidth()
-        ) { Text(stringResource(R.string.settings_logout_btn)) }
+        ) {
+            Text(stringResource(R.string.settings_logout_btn), fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(8.dp))
     }
+}
+
+private fun localizeCountry(code: String, lang: String): String = when (code.uppercase()) {
+    "CN" -> pickByLang(lang, "中国", "Китай", "China")
+    "RU" -> pickByLang(lang, "俄罗斯", "Россия", "Russia")
+    else -> code
+}
+
+private fun localizePermission(code: String, lang: String): String = when (code.lowercase()) {
+    "rfq.create" -> pickByLang(lang, "发起询价", "Создание заявки", "Create RFQ")
+    "offer.compare" -> pickByLang(lang, "方案比价", "Сравнение КП", "Compare Offers")
+    "offer.create" -> pickByLang(lang, "提交报价", "Подача КП", "Submit Offer")
+    "order.sign" -> pickByLang(lang, "确认签约", "Подписание заказа", "Sign Orders")
+    "order.execute" -> pickByLang(lang, "履约执行", "Исполнение заказа", "Execute Orders")
+    "order.customs" -> pickByLang(lang, "清关申报", "Таможенное оформление", "Customs")
+    "order.view" -> pickByLang(lang, "查看订单", "Просмотр заказов", "View Orders")
+    "document.upload" -> pickByLang(lang, "上传单证", "Загрузка документов", "Upload Docs")
+    "document.verify" -> pickByLang(lang, "单证核验", "Проверка документов", "Verify Docs")
+    "document.view" -> pickByLang(lang, "查阅单证", "Просмотр документов", "View Docs")
+    "shipment.track" -> pickByLang(lang, "轨迹更新", "Обновление трекинга", "Update Tracking")
+    "shipment.view" -> pickByLang(lang, "物流追踪", "Просмотр логистики", "View Shipments")
+    "barcode.scan" -> pickByLang(lang, "扫码核验", "Сканирование", "Barcode Scan")
+    "payment.view" -> pickByLang(lang, "查看账单", "Просмотр оплат", "View Payments")
+    "payment.confirm" -> pickByLang(lang, "结算核销", "Подтверждение оплат", "Confirm Payments")
+    "chat.send" -> pickByLang(lang, "业务沟通", "Чат по заказам", "Order Chat")
+    "offline.sync" -> pickByLang(lang, "离线同步", "Офлайн-синхронизация", "Offline Sync")
+    "admin.manage" -> pickByLang(lang, "系统管理", "Администрирование", "System Admin")
+    else -> code
 }

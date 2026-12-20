@@ -137,8 +137,27 @@ fun OfferCompareScreen(
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = TextMain) }
             Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.compare_title), color = TextMain, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.compare_live_sub), color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = if (roleCode == "supplier") {
+                        pickByLang(currentLang, "我的报价与投标", "Мои предложения", "My Quotes")
+                    } else {
+                        stringResource(R.string.compare_title)
+                    },
+                    color = TextMain,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (roleCode == "supplier") {
+                        pickByLang(currentLang, "暗标模式 · 仅查看与提交本公司报价", "Закрытые торги · только ваши КП", "Sealed-bid · your company quotes only")
+                    } else {
+                        stringResource(R.string.compare_live_sub)
+                    },
+                    color = TextMuted,
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
             PillBadge(
                 if (roleCode == "supplier") pickByLang(currentLang, "报价提交", "Подача КП", "Quote")

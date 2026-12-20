@@ -26,9 +26,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
+import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.localizedStatus
+import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.designsystem.BrandBlue
-import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CleanWhiteCard
 import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.StatusAmber
@@ -42,6 +43,10 @@ import com.sinorus.tradelite.ui.TradeAppViewModel
 @Composable
 fun PaymentsScreen(viewModel: TradeAppViewModel) {
     val state by viewModel.uiState.collectAsState()
+    val session by viewModel.sessionFlow.collectAsState()
+    val currentLang by LocaleHelper.currentLang.collectAsState()
+    val roleCode = session?.roleCode ?: ""
+    val canConfirmPayment = roleCode in setOf("finance", "admin")
     var bankRef by remember { mutableStateOf("CIPS-20261216-90421") }
 
     Column(
@@ -53,19 +58,36 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.payments_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = TextMain)
-            PillBadge("UC-10", BrandBlueSoft, BrandBlue)
         }
 
-        OutlinedTextField(
-            value = bankRef,
-            onValueChange = { bankRef = it },
-            label = { Text(stringResource(R.string.pay_bank_ref_label)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
+        if (canConfirmPayment) {
+            OutlinedTextField(
+                value = bankRef,
+                onValueChange = { bankRef = it },
+                label = { Text(stringResource(R.string.pay_bank_ref_label)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Text(
+                text = pickByLang(
+                    currentLang,
+                    "当前角色仅可查看本企业订单的付款状态；付款确认由财务专员处理。",
+                    "Просмотр статуса оплаты по вашим заказам. Подтверждение выполняет финансовый специалист.",
+                    "Read-only payment status for your orders. Confirmation is handled by Finance."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted
+            )
+        }
 
         state.payments.forEach { pay ->
             val confirmed = pay.status == "confirmed"
+            val methodLabel = when (pay.method.lowercase()) {
+                "bank_transfer", "wire", "swift" -> pickByLang(currentLang, "银行电汇", "Банковский перевод", "Bank Transfer")
+                "letter_of_credit", "lc", "l/c" -> pickByLang(currentLang, "信用证", "Аккредитив", "L/C")
+                else -> pay.method
+            }
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -77,11 +99,11 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
                         )
                     }
                     Text("${pay.amount} ${pay.currency}", color = BrandBlue, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.home_order_method, pay.orderNumber ?: "#${pay.order}", pay.method), style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                    Text(stringResource(R.string.home_order_method, pay.orderNumber ?: "#${pay.order}", methodLabel), style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     if (!pay.bankRef.isNullOrBlank()) {
                         Text(stringResource(R.string.pay_ref_prefix, pay.bankRef), style = MaterialTheme.typography.labelSmall, color = TextMuted)
                     }
-                    if (!confirmed) {
+                    if (!confirmed && canConfirmPayment) {
                         Button(
                             onClick = { viewModel.confirmPayment(pay.id, pay.orderNumber ?: "#${pay.order}", bankRef) }
                         ) {

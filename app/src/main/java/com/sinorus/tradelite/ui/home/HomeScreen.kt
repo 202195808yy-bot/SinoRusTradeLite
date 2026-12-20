@@ -78,6 +78,7 @@ import com.sinorus.tradelite.ui.TradeAppViewModel
 private data class HomeTaskItem(
     val dealNo: String,
     val ucCode: String,
+    val category: String,
     val timeLabel: String,
     val title: String,
     val subtitle: String,
@@ -99,6 +100,8 @@ fun HomeScreen(
     val currentLang by LocaleHelper.currentLang.collectAsState()
     val pendingSyncCount = syncQueue.count { it.status == "pending" }
     var showAllEvents by remember { mutableStateOf(false) }
+    var showAllTasks by remember { mutableStateOf(false) }
+    var taskFilter by remember { mutableStateOf("all") }
 
     LaunchedEffect(Unit) {
         viewModel.refreshAll()
@@ -106,6 +109,7 @@ fun HomeScreen(
 
     val roleCode = session?.roleCode ?: "buyer"
     val canCommercial = roleCode in setOf("buyer", "supplier", "finance", "admin")
+    val canFinance = roleCode in setOf("finance", "admin")
 
     val openRfqs = if (roleCode in setOf("buyer", "supplier", "admin")) {
         state.requests.filter { it.status != "confirmed" }
@@ -114,28 +118,31 @@ fun HomeScreen(
     val pendingDocs = if (roleCode in setOf("buyer", "supplier", "logistics", "customs", "admin")) {
         state.documents.filter { it.status !in setOf("verified", "rejected") }
     } else emptyList()
-    val pendingPays = if (canCommercial) {
+    val pendingPays = if (canFinance) {
         state.payments.filter { it.status !in setOf("confirmed", "cancelled") }
     } else emptyList()
 
-    // FR-009: Role-scoped today's tasks sorted chronologically by deadline (1:1 with KPI count)
+    // FR-009: Role-scoped tasks sorted chronologically by deadline (1:1 with KPI count)
     val rfqTag = pickByLang(currentLang, "询报价", "Запрос", "RFQ")
+    val signReadyTag = pickByLang(currentLang, "待选标签约", "К подписанию", "Ready to Sign")
     val orderTag = pickByLang(currentLang, "订单履约", "Заказ", "Order")
     val docTag = pickByLang(currentLang, "报关单证", "Документ", "Customs Doc")
     val payTag = pickByLang(currentLang, "财务结算", "Оплата", "Settlement")
 
     val tasks = buildList {
         openRfqs.forEach { rfq ->
+            val isReadyToSign = roleCode == "buyer" && rfq.status == "quoted"
             add(
                 HomeTaskItem(
                     dealNo = rfq.number,
-                    ucCode = rfqTag,
+                    ucCode = if (isReadyToSign) signReadyTag else rfqTag,
+                    category = "rfq",
                     timeLabel = rfq.deadline ?: localizedStatus(rfq.status),
                     title = pickTranslatedTitle(currentLang, rfq.title, rfq.titleTranslated, rfq.number),
                     subtitle = "${rfq.qty} ${rfq.unit} · ${rfq.incoterms ?: "CIF"} · ${rfq.currency}",
-                    accentColor = BrandBlue,
-                    badgeBg = BrandBlueSoft,
-                    badgeFg = BrandBlue,
+                    accentColor = if (isReadyToSign) StatusGreen else BrandBlue,
+                    badgeBg = if (isReadyToSign) StatusGreenSoft else BrandBlueSoft,
+                    badgeFg = if (isReadyToSign) StatusGreen else BrandBlue,
                     deadlineKey = rfq.deadline ?: "9999-12-30",
                     onOpen = {
                         viewModel.selectRequest(rfq.id)
@@ -156,6 +163,7 @@ fun HomeScreen(
                 HomeTaskItem(
                     dealNo = order.number,
                     ucCode = orderTag,
+                    category = "order",
                     timeLabel = nextStageDeadline ?: stringResource(R.string.home_stages_progress, doneStages, order.stages.size),
                     title = pickTranslatedTitle(currentLang, order.requestTitle, order.requestTitleTranslated, order.number),
                     subtitle = orderSub,
@@ -175,6 +183,7 @@ fun HomeScreen(
                 HomeTaskItem(
                     dealNo = doc.orderNumber ?: "DOC #${doc.id}",
                     ucCode = docTag,
+                    category = "doc",
                     timeLabel = doc.expiresAt ?: localizedStatus(doc.status),
                     title = pickByLang(currentLang, doc.typeNameCn, doc.typeNameRu, doc.typeCode ?: "DOC"),
                     subtitle = stringResource(R.string.home_expires_kb, doc.expiresAt ?: "—", doc.sizeKb),
@@ -199,6 +208,7 @@ fun HomeScreen(
                 HomeTaskItem(
                     dealNo = pay.number,
                     ucCode = payTag,
+                    category = "pay",
                     timeLabel = localizedStatus(pay.status),
                     title = "${pay.amount} ${pay.currency}",
                     subtitle = stringResource(R.string.home_order_method, pay.orderNumber ?: "#${pay.order}", methodLabel),
@@ -401,7 +411,12 @@ fun HomeScreen(
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.today_tasks), color = TextMain, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                text = pickByLang(currentLang, "待办任务 (${tasks.size})", "Задачи (${tasks.size})", "Tasks (${tasks.size})"),
+                color = TextMain,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
             Text(
                 text = stringResource(if (state.isOnline) R.string.home_api_live else R.string.home_offline),
                 color = if (state.isOnline) StatusGreen else StatusAmber,
@@ -410,7 +425,36 @@ fun HomeScreen(
             )
         }
 
-        tasks.forEach { task ->
+        val taskCategories = listOf(
+            "all" to pickByLang(currentLang, "全部 (${tasks.size})", "Все (${tasks.size})", "All (${tasks.size})"),
+            "rfq" to "$rfqTag (${tasks.count { it.category == "rfq" }})",
+            "order" to "$orderTag (${tasks.count { it.category == "order" }})",
+            "doc" to "$docTag (${tasks.count { it.category == "doc" }})",
+            "pay" to "$payTag (${tasks.count { it.category == "pay" }})"
+        ).filter { (key, _) -> key == "all" || tasks.any { it.category == key } }
+
+        if (taskCategories.size > 2) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                taskCategories.forEach { (key, label) ->
+                    FilterChip(
+                        selected = taskFilter == key,
+                        onClick = {
+                            taskFilter = key
+                            showAllTasks = false
+                        },
+                        label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+                    )
+                }
+            }
+        }
+
+        val filteredTasks = if (taskFilter == "all") tasks else tasks.filter { it.category == taskFilter }
+        val visibleTasks = if (showAllTasks) filteredTasks else filteredTasks.take(5)
+
+        visibleTasks.forEach { task ->
             Card(
                 onClick = { task.onOpen() },
                 modifier = Modifier.fillMaxWidth(),
@@ -425,7 +469,7 @@ fun HomeScreen(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(task.dealNo, color = TextMain, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                PillBadge(task.ucCode, BrandBlueSoft, BrandBlue)
+                                PillBadge(task.ucCode, task.badgeBg, task.badgeFg)
                             }
                             PillBadge(task.timeLabel, task.badgeBg, task.badgeFg)
                         }
@@ -433,6 +477,37 @@ fun HomeScreen(
                         Text(task.subtitle, color = TextMuted, style = MaterialTheme.typography.bodySmall)
                         Text(stringResource(R.string.task_cta), color = BrandBlue, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     }
+                }
+            }
+        }
+
+        if (filteredTasks.size > 5) {
+            Surface(
+                onClick = { showAllTasks = !showAllTasks },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = CardWhite,
+                border = BorderStroke(1.dp, CardBorder)
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (showAllTasks) {
+                            pickByLang(currentLang, "收起列表 ▴", "Свернуть ▴", "Collapse ▴")
+                        } else {
+                            pickByLang(
+                                currentLang,
+                                "展开全部 (还有 ${filteredTasks.size - 5} 条) ▾",
+                                "Показать все (ещё ${filteredTasks.size - 5}) ▾",
+                                "Show all (${filteredTasks.size - 5} more) ▾"
+                            )
+                        },
+                        color = BrandBlue,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }

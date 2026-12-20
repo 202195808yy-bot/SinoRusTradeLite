@@ -116,6 +116,7 @@ fun OrderDetailScreen(
 
     // FR-018: Stage completion dialog state (date + note + photo proof URL)
     var pendingStageCode by remember { mutableStateOf<String?>(null) }
+    var showContractDialog by remember { mutableStateOf(false) }
     var stageDate by remember { mutableStateOf(LocalDate.now().toString()) }
     var stageNote by remember { mutableStateOf("") }
     var stagePhoto by remember { mutableStateOf("") }
@@ -257,13 +258,62 @@ fun OrderDetailScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (state.lastSignatureSha256 != null) {
-                            PillBadge(
-                                text = pickByLang(currentLang, "已电子签章", "Подписано", "Signed"),
-                                bg = StatusGreenSoft,
-                                fg = StatusGreen
-                            )
+                        if (!ord.signedAt.isNullOrBlank() || state.lastSignatureSha256 != null) {
+                            Surface(
+                                onClick = { showContractDialog = true },
+                                shape = RoundedCornerShape(999.dp),
+                                color = StatusGreenSoft
+                            ) {
+                                Text(
+                                    text = pickByLang(currentLang, "已电子签约 ▾", "Подписано ▾", "Signed ▾"),
+                                    color = StatusGreen,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
                         }
+                    }
+                    if (showContractDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showContractDialog = false },
+                            title = {
+                                Text(
+                                    pickByLang(currentLang, "电子签约与外贸合同凭证", "Электронная подпись и контракт", "E-Signature & Contract"),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("${pickByLang(currentLang, "订单编号", "Заказ", "Order")}: ${ord.number}", fontWeight = FontWeight.SemiBold)
+                                    Text("${pickByLang(currentLang, "买方", "Покупатель", "Buyer")}: ${pickByLang(currentLang, ord.buyerCompanyCn, ord.buyerCompanyRu)}", style = MaterialTheme.typography.bodySmall)
+                                    Text("${pickByLang(currentLang, "卖方", "Поставщик", "Supplier")}: ${pickByLang(currentLang, ord.supplierCompanyCn, ord.supplierCompanyRu)}", style = MaterialTheme.typography.bodySmall)
+                                    if (canCommercial) {
+                                        Text("${pickByLang(currentLang, "合同金额", "Сумма", "Amount")}: ${formatOrderAmount(ord.totalAmount, ord.currency)}", style = MaterialTheme.typography.bodySmall, color = BrandBlue, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    ord.signedAt?.takeIf { it.isNotBlank() }?.let { ts ->
+                                        Text("${pickByLang(currentLang, "签约时间", "Дата подписи", "Signed at")}: ${ts.take(19).replace('T', ' ')}", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                                    }
+                                    state.lastSignatureSha256?.let { sig ->
+                                        Text("SHA-256: ${sig.take(16)}…", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                Button(onClick = {
+                                    showContractDialog = false
+                                    viewModel.selectDocOrder(ord.id)
+                                    onNavigate(Routes.DOCUMENTS)
+                                }) {
+                                    Text(pickByLang(currentLang, "查看外贸合同单证", "Открыть контракт", "View Contract Doc"))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showContractDialog = false }) {
+                                    Text(pickByLang(currentLang, "关闭", "Закрыть", "Close"))
+                                }
+                            }
+                        )
                     }
                     Text(
                         text = stringResource(R.string.order_supplier_label, pickByLang(currentLang, ord.supplierCompanyCn, ord.supplierCompanyRu)),

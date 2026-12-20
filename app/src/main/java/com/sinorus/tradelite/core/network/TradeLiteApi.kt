@@ -248,6 +248,7 @@ data class OrderDto(
     @SerializedName("total_amount") val totalAmount: String,
     val currency: String,
     val status: String,
+    @SerializedName("signed_at") val signedAt: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
     val version: Int = 1,
     val stages: List<OrderStageDto> = emptyList()

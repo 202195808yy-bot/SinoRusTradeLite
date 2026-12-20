@@ -310,6 +310,20 @@ data class ShipmentDto(
     val events: List<TrackingEventDto> = emptyList()
 )
 
+data class SyncCarrierBody(
+    val provider: String = "17track",
+    @SerializedName("tracking_no") val trackingNo: String? = null
+)
+
+data class SyncCarrierResponseDto(
+    val synced: Boolean = false,
+    val configured: Boolean = false,
+    val provider: String = "",
+    @SerializedName("tracking_no") val trackingNo: String = "",
+    @SerializedName("created_count") val createdCount: Int = 0,
+    val detail: String = ""
+)
+
 data class DocumentTypeDto(
     val id: Long,
     val code: String = "",
@@ -541,6 +555,12 @@ interface TradeLiteApi {
         @Path("id") shipmentId: Long,
         @Body body: TrackingEventCreateBody
     ): Response<TrackingEventDto>
+
+    @POST("api/v1/shipments/{id}/sync_carrier/")
+    suspend fun syncCarrierTracking(
+        @Path("id") shipmentId: Long,
+        @Body body: SyncCarrierBody
+    ): Response<SyncCarrierResponseDto>
 
     @GET("api/v1/documents/")
     suspend fun listDocuments(@Query("order") orderId: Long? = null): Response<PaginatedResponse<DocumentDto>>

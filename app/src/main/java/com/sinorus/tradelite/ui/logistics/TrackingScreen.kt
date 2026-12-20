@@ -2,6 +2,7 @@ package com.sinorus.tradelite.ui.logistics
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,11 +60,13 @@ import com.sinorus.tradelite.core.designsystem.StatusAmber
 import com.sinorus.tradelite.core.designsystem.StatusAmberSoft
 import com.sinorus.tradelite.core.designsystem.StatusGreen
 import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
+import com.sinorus.tradelite.core.designsystem.StatusRed
+import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.ui.TradeAppViewModel
 
-private val TRACKING_EDIT_ROLES = setOf("logistics", "customs", "supplier", "admin")
+private val TRACKING_EDIT_ROLES = setOf("logistics", "customs", "admin")
 
 @Composable
 fun TrackingScreen(
@@ -76,8 +80,14 @@ fun TrackingScreen(
     val roleCode = session?.roleCode?.lowercase().orEmpty()
     val canUpdateTracking = roleCode in TRACKING_EDIT_ROLES
 
-    val shipment = state.shipments.firstOrNull { it.order == state.selectedOrderId }
-        ?: state.shipments.firstOrNull()
+    val orderShipments = remember(state.shipments, state.selectedOrderId) {
+        val scoped = state.shipments.filter { it.order == state.selectedOrderId }
+        if (scoped.isNotEmpty()) scoped else state.shipments
+    }
+    var selectedShipmentId by remember(state.selectedOrderId, orderShipments.size) {
+        mutableStateOf(orderShipments.firstOrNull()?.id)
+    }
+    val shipment = orderShipments.firstOrNull { it.id == selectedShipmentId } ?: orderShipments.firstOrNull()
 
     val statusOptions = listOf(
         "DEPARTED" to localizeTrackCode("DEPARTED", lang),
@@ -92,7 +102,7 @@ fun TrackingScreen(
         else -> listOf("后贝加尔斯克口岸", "满洲里口岸", "绥芬河口岸", "莫斯科清关仓")
     }
 
-    var selectedStatusCode by remember { mutableStateOf("BORDER_CLEARED") }
+    var selectedStatusCode by remember { mutableStateOf("IN_TRANSIT") }
     var location by remember(lang) { mutableStateOf(hubPresets.first()) }
 
     Column(
@@ -112,14 +122,24 @@ fun TrackingScreen(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(R.string.tracking_title),
+                    text = when (lang) {
+                        "ru" -> "Отслеживание груза"
+                        "en" -> "Shipment Tracking"
+                        else -> "物流跟踪"
+                    },
                     color = TextMain,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val carrierLabel = shipment?.carrierNameRu?.let { localizeCarrierName(it, lang) }.orEmpty()
+                val carrierLabel = shipment?.carrierNameRu?.let { raw ->
+                    val orgMatch = state.organizations.firstOrNull { it.nameRu.equals(raw, ignoreCase = true) }
+                    when {
+                        lang == "zh" && !orgMatch?.nameCn.isNullOrBlank() -> orgMatch!!.nameCn
+                        else -> localizeCarrierName(raw, lang)
+                    }
+                }.orEmpty()
                 val headerSub = when {
                     shipment != null && carrierLabel.isNotBlank() -> "${shipment.number} · $carrierLabel"
                     shipment != null -> shipment.number
@@ -127,15 +147,69 @@ fun TrackingScreen(
                 }
                 Text(headerSub, color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            PillBadge(shipment?.status?.let { localizedStatus(it) } ?: "UC-09", StatusGreenSoft, StatusGreen)
+            shipment?.let { s ->
+                PillBadge(localizedStatus(s.status), StatusGreenSoft, StatusGreen)
+            }
+        }
+
+        state.bannerMessage?.let { rawMsg ->
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StatusGreenSoft,
+                modifier = Modifier.fillMaxWidth().clickable { viewModel.clearBanner() }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(pickBilingualMessage(lang, rawMsg), color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Text("✕", color = StatusGreen, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+        state.errorMessage?.let { err ->
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StatusRedSoft,
+                modifier = Modifier.fillMaxWidth().clickable { viewModel.clearBanner() }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(pickBilingualMessage(lang, err), color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Text("✕", color = StatusRed, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
+        }
+
+        if (orderShipments.size > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                orderShipments.forEach { item ->
+                    FilterChip(
+                        selected = item.id == shipment?.id,
+                        onClick = { selectedShipmentId = item.id },
+                        label = { Text(item.number) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BrandBlueSoft,
+                            selectedLabelColor = BrandBlue
+                        )
+                    )
+                }
+            }
         }
 
         shipment?.let { s ->
             val currentStep = computeTrackingStep(s.status, s.events.map { it.statusCode })
             val steps = when (lang) {
-                "ru" -> listOf("Отправлен", "Таможня", "В пути", "Доставлен")
-                "en" -> listOf("Dispatched", "Customs", "In Transit", "Delivered")
-                else -> listOf("已发车", "口岸清关", "干线在途", "已签收")
+                "ru" -> listOf("Отправлен", "В пути", "Таможня", "Доставлен")
+                "en" -> listOf("Dispatched", "In Transit", "Customs", "Delivered")
+                else -> listOf("已发车", "干线在途", "口岸清关", "已签收")
             }
 
             // Shipment summary & 4-stage cross-border progress card
@@ -214,8 +288,9 @@ fun TrackingScreen(
                 }
             }
 
-            // Timeline card
+            // Timeline card (newest event first)
             val displayEvents = s.events
+                .sortedByDescending { it.eventAt }
                 .distinctBy { "${it.statusCode}|${it.location}|${formatTrackTime(it.eventAt)}" }
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -306,11 +381,122 @@ fun TrackingScreen(
                 }
             }
 
-            // Role-gated event entry form (R2/R3/R4/R6 only)
+            // Role-gated third-party carrier API extension + manual entry (R3/R4/R6 only)
             if (canUpdateTracking) {
+                val carrierProviders = remember(lang) {
+                    listOf(
+                        "17track" to when (lang) { "ru" -> "17TRACK"; "en" -> "17TRACK"; else -> "17TRACK" },
+                        "cdek" to when (lang) { "ru" -> "СДЭК (CDEK)"; "en" -> "CDEK"; else -> "CDEK 专线" },
+                        "sf_intl" to when (lang) { "ru" -> "SF Express"; "en" -> "SF Intl"; else -> "顺丰国际" }
+                    )
+                }
+                var selectedProvider by remember { mutableStateOf("17track") }
+                var carrierTrackingNo by remember(s.id, s.trackingNo) { mutableStateOf(s.trackingNo.orEmpty()) }
+
+                CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = when (lang) {
+                                    "ru" -> "Синхронизация с перевозчиком"
+                                    "en" -> "Carrier API Sync"
+                                    else -> "第三方运单接口同步"
+                                },
+                                fontWeight = FontWeight.Bold,
+                                color = TextMain
+                            )
+                            PillBadge(
+                                text = when (lang) {
+                                    "ru" -> "API-расширение"
+                                    "en" -> "API Hook"
+                                    else -> "接口预留"
+                                },
+                                bg = BrandBlueSoft,
+                                fg = BrandBlue
+                            )
+                        }
+                        Text(
+                            text = when (lang) {
+                                "ru" -> "Привяжите трек-номер для автоматического получения событий (требуется API-ключ на сервере)."
+                                "en" -> "Bind a carrier tracking number to pull milestones automatically once server API keys are configured."
+                                else -> "绑定承运商运单号后，配置服务端 API 密钥即可自动拉取第三方物流轨迹。"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            carrierProviders.forEach { (code, label) ->
+                                FilterChip(
+                                    selected = selectedProvider == code,
+                                    onClick = { selectedProvider = code },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = BrandBlueSoft,
+                                        selectedLabelColor = BrandBlue
+                                    )
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = carrierTrackingNo,
+                            onValueChange = { carrierTrackingNo = it },
+                            label = {
+                                Text(
+                                    when (lang) {
+                                        "ru" -> "Трек-номер перевозчика"
+                                        "en" -> "Carrier tracking number"
+                                        else -> "第三方运单号"
+                                    }
+                                )
+                            },
+                            placeholder = { Text("e.g. CDEK-1029384756") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.syncCarrierTracking(
+                                    shipmentId = s.id,
+                                    provider = selectedProvider,
+                                    trackingNo = carrierTrackingNo
+                                )
+                            },
+                            enabled = carrierTrackingNo.isNotBlank() && !state.isLoading,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = when (lang) {
+                                    "ru" -> "Привязать и синхронизировать"
+                                    "en" -> "Bind & Sync Carrier Tracking"
+                                    else -> "绑定运单并尝试同步轨迹"
+                                },
+                                color = BrandBlue,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
                 CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(stringResource(R.string.track_add_event_title), fontWeight = FontWeight.Bold, color = TextMain)
+                        Text(
+                            text = when (lang) {
+                                "ru" -> "Для автоперевозок и КПП без открытого API события вводятся логистом или таможенным брокером."
+                                "en" -> "For cross-border trucking lines without open APIs, logistics or customs staff report milestones manually."
+                                else -> "无第三方接口的跨境汽运/口岸专线，由物流专员或报关代理手动补录节点。"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted
+                        )
 
                         Text(
                             text = if (lang == "zh") "选择物流状态" else if (lang == "ru") "Выберите статус" else "Select status",
@@ -400,17 +586,25 @@ private fun localizeTrackCode(code: String, lang: String): String = when (code.u
 }
 
 private fun localizeCarrierName(raw: String, lang: String): String {
-    if (lang == "zh" && raw.contains("ЕвразияТрансЛогистик")) return "欧亚跨境物流有限公司"
-    if (lang == "en" && raw.contains("ЕвразияТрансЛогистик")) return "EurasiaTransLogistics LLC"
-    return raw
+    if (lang == "ru") return raw
+    val lower = raw.lowercase()
+    return when {
+        lower.contains("евразиятранслогистик") -> if (lang == "en") "EurasiaTransLogistics LLC" else "欧亚跨境物流有限公司"
+        lower.contains("иу хэнтун") -> if (lang == "en") "Yiwu Hengtong Daily Goods Co., Ltd." else "义乌恒通日用百货有限公司"
+        lower.contains("шэньчжэнь хуачэнь") || lower.contains("шэньчжэнь") -> if (lang == "en") "Shenzhen Huachen Electronics Co., Ltd." else "深圳华辰电子科技有限公司"
+        lower.contains("волга-импорт") || lower.contains("волга") -> if (lang == "en") "Volga-Import LLC" else "伏尔加进口贸易有限公司"
+        else -> raw
+    }
 }
 
 private fun computeTrackingStep(status: String, eventCodes: List<String>): Int {
-    val all = (eventCodes + status).map { it.uppercase() }
+    val codes = eventCodes.map { it.uppercase() }
+    val normStatus = status.uppercase()
     return when {
-        all.any { it == "DELIVERED" || it == "COMPLETED" } -> 3
-        all.any { it == "IN_TRANSIT" || it == "BORDER_CLEARED" || it == "CUSTOMS_CLEARED" } -> 2
-        all.any { it == "BORDER_ARRIVED" || it == "CUSTOMS" } -> 1
+        codes.any { it == "DELIVERED" || it == "COMPLETED" } || normStatus == "DELIVERED" || normStatus == "COMPLETED" -> 3
+        codes.any { it == "BORDER_ARRIVED" || it == "BORDER_CLEARED" || it == "CUSTOMS_CLEARED" || it == "CUSTOMS" } -> 2
+        codes.any { it == "IN_TRANSIT" } -> 1
+        codes.isEmpty() && normStatus == "IN_TRANSIT" -> 1
         else -> 0
     }
 }
@@ -435,6 +629,16 @@ private fun humanizeTrackLocation(raw: String, shipmentNo: String, lang: String)
                 "en" -> "Batch $shipmentNo: scan verified"
                 else -> "批次 $shipmentNo 完成扫码核验"
             }
+        }
+    }
+    val dispatchMatch = Regex("^Отгрузка партии\\s+([^·]+?)(?:\\s*·\\s*(.+))?$").find(raw.trim())
+    if (dispatchMatch != null) {
+        val shpNo = dispatchMatch.groupValues[1].trim()
+        val qty = dispatchMatch.groupValues.getOrNull(2)?.trim().orEmpty()
+        return when (lang) {
+            "ru" -> raw
+            "en" -> if (qty.isNotBlank()) "Batch $shpNo dispatched ($qty pcs)" else "Batch $shpNo dispatched"
+            else -> if (qty.isNotBlank()) "批次 $shpNo 已发车（$qty 件）" else "批次 $shpNo 已发车"
         }
     }
     return pickBilingualMessage(lang, raw)

@@ -545,6 +545,28 @@ class TradeRepository @Inject constructor(
         }
     }
 
+    suspend fun syncCarrierTracking(
+        shipmentId: Long,
+        provider: String,
+        trackingNo: String?
+    ): Result<SyncCarrierResponseDto> {
+        return try {
+            val res = api.syncCarrierTracking(
+                shipmentId,
+                SyncCarrierBody(provider = provider, trackingNo = trackingNo?.trim()?.ifBlank { null })
+            )
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                val errBody = res.errorBody()?.string().orEmpty()
+                val detail = Regex("\"detail\"\\s*:\\s*\"([^\"]+)\"").find(errBody)?.groupValues?.getOrNull(1)
+                Result.failure(IllegalStateException(detail ?: "HTTP ${res.code()}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun recordBarcodeScan(barcode: String, orderNumber: String): Result<String> {
         val shipments = fetchShipments().getOrNull().orEmpty()
         val target = shipments.firstOrNull()

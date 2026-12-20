@@ -431,6 +431,31 @@ class TradeAppViewModel @Inject constructor(
         }
     }
 
+    fun syncCarrierTracking(shipmentId: Long, provider: String, trackingNo: String?) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.syncCarrierTracking(shipmentId, provider, trackingNo)
+                .onSuccess { res ->
+                    val fallback = tr("运单同步请求已处理", "Запрос синхронизации обработан", "Carrier sync processed")
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            bannerMessage = res.detail.ifBlank { fallback }
+                        )
+                    }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = err.message ?: tr("第三方运单同步失败", "Ошибка синхронизации трек-номера", "Carrier sync failed")
+                        )
+                    }
+                }
+        }
+    }
+
     fun recordBarcodeScan(barcode: String, onDone: () -> Unit) {
         val orderNo = _uiState.value.orders.firstOrNull()?.number ?: "TR-2026-0418"
         viewModelScope.launch {

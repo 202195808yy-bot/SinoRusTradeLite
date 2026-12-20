@@ -642,8 +642,14 @@ class TradeRepository @Inject constructor(
             }
             if (res.isSuccessful && res.body() != null) {
                 Result.success(res.body()!!)
-            } else if (res.code() == 403) {
-                Result.failure(IllegalStateException("HTTP 403: 当前角色无单证上传权限"))
+            } else if (res.code() in 400..499) {
+                val fallback = when (res.code()) {
+                    403 -> "当前角色无该类型单证上传权限 (HTTP 403)"
+                    409 -> "该类型单证已核验归档，无法重复上传 (HTTP 409)"
+                    else -> "上传失败 (HTTP ${res.code()})"
+                }
+                val detail = extractErrorDetail(res.errorBody()?.string(), fallback)
+                Result.failure(IllegalStateException(detail))
             } else {
                 enqueueOffline("documents", orderNumber, "create", "Upload $fileName (SHA-256 ${hash.take(8)})")
                 Result.failure(IllegalStateException("HTTP ${res.code()} — queued offline"))

@@ -379,11 +379,13 @@ class TradeAppViewModel @Inject constructor(
     fun selectDocOrder(orderId: Long) {
         viewModelScope.launch {
             _uiState.update { it.copy(selectedDocOrderId = orderId, isLoading = true) }
+            val docRes = repo.fetchDocuments()
             val compRes = repo.fetchDocumentCompleteness(orderId)
             _uiState.update {
                 it.copy(
                     isLoading = false,
                     selectedDocOrderId = orderId,
+                    documents = docRes.getOrDefault(it.documents),
                     completeness = compRes.getOrNull() ?: it.completeness
                 )
             }
@@ -409,7 +411,12 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = err.message ?: tr("已加入离线队列", "Добавлено в офлайн-очередь", "Queued offline")) }
+                    val msg = err.message ?: tr("上传失败", "Ошибка загрузки", "Upload failed")
+                    if (msg.contains("queued offline", ignoreCase = true)) {
+                        _uiState.update { it.copy(isLoading = false, bannerMessage = msg) }
+                    } else {
+                        _uiState.update { it.copy(isLoading = false, errorMessage = msg) }
+                    }
                 }
         }
     }

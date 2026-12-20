@@ -242,8 +242,9 @@ fun DocumentsScreen(
                 )
                 if (activeOrder != null) {
                     val docUnit = if (lang == "zh") "份单证" else if (lang == "ru") "док." else "docs"
+                    val orderDocCount = state.documents.count { state.orders.isEmpty() || it.order == activeOrderId }
                     Text(
-                        text = "${activeOrder.number} · ${state.documents.size} $docUnit",
+                        text = "${activeOrder.number} · $orderDocCount $docUnit",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted
                     )
@@ -883,8 +884,13 @@ fun DocumentsScreen(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
+                                val orderDocsForUpload = state.documents.filter { state.orders.isEmpty() || it.order == activeOrderId }
+                                val statusByTypeId = orderDocsForUpload.associate { it.type to it.status }
+                                val selectedTypeStatus = selectedDocTypeId?.let { statusByTypeId[it] }
+                                val isSelectedVerified = selectedTypeStatus == "verified"
+
                                 Text(
-                                    text = stringResource(R.string.fm5_upload_title),
+                                    text = pickByLang(lang, "拍照或选择文件上传", "Фотосъёмка или выбор файла", "Capture or Pick File to Upload"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = TextMain
@@ -904,18 +910,54 @@ fun DocumentsScreen(
                                 ) {
                                     state.documentTypes.forEach { dt ->
                                         val isSel = dt.id == selectedDocTypeId
+                                        val isVerifiedType = statusByTypeId[dt.id] == "verified"
+                                        val baseLabel = resolveDocTypeName(lang, dt.nameCn, dt.nameRu, dt.code)
                                         FilterChip(
                                             selected = isSel,
                                             onClick = { selectedDocTypeId = dt.id },
                                             label = {
-                                                Text(resolveDocTypeName(lang, dt.nameCn, dt.nameRu, dt.code))
+                                                Text(if (isVerifiedType) "$baseLabel ✓" else baseLabel)
                                             },
                                             colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = BrandBlueSoft,
-                                                selectedLabelColor = BrandBlue
+                                                selectedContainerColor = if (isVerifiedType) StatusGreenSoft else BrandBlueSoft,
+                                                selectedLabelColor = if (isVerifiedType) StatusGreen else BrandBlue,
+                                                containerColor = if (isVerifiedType) StatusGreenSoft.copy(alpha = 0.5f) else CardWhite,
+                                                labelColor = if (isVerifiedType) StatusGreen else TextMain
                                             )
                                         )
                                     }
+                                }
+
+                                if (isSelectedVerified) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = StatusAmberSoft,
+                                        border = BorderStroke(1.dp, StatusAmber.copy(alpha = 0.35f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = pickByLang(
+                                                lang,
+                                                "该类型单证已核验归档，无法重复上传。如需上传其他单证，请在上方切换类型。",
+                                                "Этот тип документа уже проверен и закреплён. Выберите другой тип выше.",
+                                                "This document type is already verified and locked. Select another type above."
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = StatusAmber,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                } else if (selectedTypeStatus == "uploaded" || selectedTypeStatus == "rejected") {
+                                    Text(
+                                        text = pickByLang(
+                                            lang,
+                                            "提示：该类型已有未核验记录，重新上传将自动覆盖旧文件。",
+                                            "Подсказка: повторная загрузка заменит текущую непроверенную версию.",
+                                            "Note: Uploading again will replace the current unverified file."
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = BrandBlue
+                                    )
                                 }
 
                                 val expiryTrimmed = expiresAtInput.trim()
@@ -957,7 +999,7 @@ fun DocumentsScreen(
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
-                                            text = stringResource(R.string.fm5_camera_btn),
+                                            text = pickByLang(lang, "拍照扫描", "Фотоскан", "Scan Photo"),
                                             color = BrandBlue,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -1025,7 +1067,7 @@ fun DocumentsScreen(
 
                                 PrimaryBottomButton(
                                     text = stringResource(R.string.fm5_submit_upload),
-                                    enabled = !state.isLoading && (selectedDocTypeId != null) && !expiryInvalid,
+                                    enabled = !state.isLoading && (selectedDocTypeId != null) && !expiryInvalid && !isSelectedVerified,
                                     onClick = {
                                         val typeId = selectedDocTypeId ?: return@PrimaryBottomButton
                                         val fname = pickedFileName ?: "doc_${System.currentTimeMillis()}.pdf"

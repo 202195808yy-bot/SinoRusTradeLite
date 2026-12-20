@@ -27,7 +27,10 @@ data class HealthDto(
 
 data class LoginRequestDto(
     val username: String,
-    val password: String
+    val password: String,
+    val platform: String = "android",
+    @SerializedName("os_version") val osVersion: String = "",
+    @SerializedName("app_version") val appVersion: String = "1.0.0"
 )
 
 data class OtpRequestDto(
@@ -43,7 +46,10 @@ data class OtpRequestResponseDto(
 
 data class OtpVerifyDto(
     val username: String,
-    @SerializedName("otp_code") val otpCode: String
+    @SerializedName("otp_code") val otpCode: String,
+    val platform: String = "android",
+    @SerializedName("os_version") val osVersion: String = "",
+    @SerializedName("app_version") val appVersion: String = "1.0.0"
 )
 
 data class UserProfileDto(

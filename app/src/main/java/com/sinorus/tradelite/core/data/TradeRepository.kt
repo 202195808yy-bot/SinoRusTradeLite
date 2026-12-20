@@ -105,8 +105,28 @@ class TradeRepository @Inject constructor(
         return userSession
     }
 
+    private fun buildDeviceOsLabel(): String {
+        val mfr = android.os.Build.MANUFACTURER.orEmpty().trim()
+        val model = android.os.Build.MODEL.orEmpty().trim()
+        val deviceName = when {
+            mfr.isBlank() -> model
+            model.startsWith(mfr, ignoreCase = true) -> model
+            else -> "$mfr $model"
+        }.trim()
+        val rel = android.os.Build.VERSION.RELEASE.orEmpty().ifBlank { "14" }
+        return if (deviceName.isNotBlank()) "Android $rel · $deviceName".take(32) else "Android $rel".take(32)
+    }
+
     suspend fun login(login: String, password: String): Result<UserSession> = runCatching {
-        val res = api.login(LoginRequestDto(login.trim(), password))
+        val res = api.login(
+            LoginRequestDto(
+                username = login.trim(),
+                password = password,
+                platform = "android",
+                osVersion = buildDeviceOsLabel(),
+                appVersion = "1.0.0"
+            )
+        )
         if (!res.isSuccessful) {
             val detail = extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()} Auth failed")
             error(detail)
@@ -125,7 +145,15 @@ class TradeRepository @Inject constructor(
     }
 
     suspend fun verifyOtp(login: String, otpCode: String): Result<UserSession> = runCatching {
-        val res = api.verifyOtp(OtpVerifyDto(login.trim(), otpCode.trim()))
+        val res = api.verifyOtp(
+            OtpVerifyDto(
+                username = login.trim(),
+                otpCode = otpCode.trim(),
+                platform = "android",
+                osVersion = buildDeviceOsLabel(),
+                appVersion = "1.0.0"
+            )
+        )
         if (!res.isSuccessful) {
             val detail = extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()} OTP verify failed")
             error(detail)

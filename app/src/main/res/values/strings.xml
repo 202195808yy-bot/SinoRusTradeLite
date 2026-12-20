@@ -180,7 +180,7 @@
     <string name="rfq_confirmed_locked_hint">该询价单已确认并生成订单，不可重复报价或下单。</string>
     <string name="rfq_title_required_error">请输入商品名称</string>
     <string name="rfq_price_invalid_error">目标价格必须为大于 0 的数字</string>
-    <string name="rfq_date_invalid_error">交期格式须为 YYYY-MM-DD（例如 2026-12-30）</string>
+    <string name="rfq_date_invalid_error">交期格式须为 YYYY–MM–DD（例如 2026-12-30）</string>
     <string name="stage_code_spec_signed">1. 规格确认与签约</string>
     <string name="stage_code_production">2. 生产备货</string>
     <string name="stage_code_packing">3. 打包贴标</string>

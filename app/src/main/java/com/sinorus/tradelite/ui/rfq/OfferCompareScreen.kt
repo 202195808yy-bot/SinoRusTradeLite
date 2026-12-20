@@ -348,8 +348,16 @@ fun OfferCompareScreen(
             }
         }
 
-        // FR-014: Sort Offers Toggle (Price vs Lead Time)
-        if (offers.size > 1) {
+        val isSupplier = roleCode == "supplier"
+        val myCompanyId = session?.companyId
+        val visibleOffers = if (isSupplier && myCompanyId != null) {
+            offers.filter { it.supplierCompany == myCompanyId }
+        } else {
+            offers
+        }
+
+        // FR-014: Sort Offers Toggle (Price vs Lead Time) — buyers/admins comparing multiple quotes
+        if (!isSupplier && visibleOffers.size > 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = sortMode == "price",
@@ -364,15 +372,41 @@ fun OfferCompareScreen(
             }
         }
 
-        if (offers.isEmpty()) {
+        if (isSupplier) {
+            Text(
+                text = pickByLang(
+                    currentLang,
+                    "暗标保护：仅展示本企业提交的报价，竞品报价已隐藏。",
+                    "Закрытый тендер: отображаются только оферты вашей компании.",
+                    "Sealed-bid protection: only your company's quotes are shown."
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted
+            )
+        }
+
+        if (visibleOffers.isEmpty()) {
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.compare_empty_hint), modifier = Modifier.padding(14.dp), color = TextMuted)
+                Text(
+                    text = if (isSupplier) {
+                        pickByLang(
+                            currentLang,
+                            "您尚未对该询盘提交报价，可在上方填写并提交。",
+                            "Вы ещё не подавали оферту по этому запросу — заполните форму выше.",
+                            "You haven't submitted a quote for this RFQ yet."
+                        )
+                    } else {
+                        stringResource(R.string.compare_empty_hint)
+                    },
+                    modifier = Modifier.padding(14.dp),
+                    color = TextMuted
+                )
             }
         } else {
-            offers.forEachIndexed { idx, offer ->
-                val isSelected = selectedIndex == idx
+            visibleOffers.forEachIndexed { idx, offer ->
+                val isSelected = !isSupplier && selectedIndex == idx
                 Card(
-                    onClick = { selectedIndex = idx },
+                    onClick = { if (!isSupplier) selectedIndex = idx },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = if (isSelected) BrandBlueSoft.copy(alpha = 0.35f) else CardWhite),
@@ -380,11 +414,13 @@ fun OfferCompareScreen(
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = { selectedIndex = idx },
-                                colors = RadioButtonDefaults.colors(selectedColor = BrandBlue)
-                            )
+                            if (!isSupplier) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = { selectedIndex = idx },
+                                    colors = RadioButtonDefaults.colors(selectedColor = BrandBlue)
+                                )
+                            }
                             Text(
                                 text = pickByLang(currentLang, offer.supplierCompanyCn, offer.supplierCompanyRu, "#${offer.supplierCompany}"),
                                 color = TextMain,
@@ -393,7 +429,7 @@ fun OfferCompareScreen(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (idx == 0) PillBadge(stringResource(R.string.compare_best_badge), BrandBlue, CardWhite)
+                            if (!isSupplier && idx == 0) PillBadge(stringResource(R.string.compare_best_badge), BrandBlue, CardWhite)
                         }
                         Text("${offer.price} ${offer.currency}", color = BrandBlue, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         PillBadge(
@@ -405,7 +441,7 @@ fun OfferCompareScreen(
                 }
             }
 
-            val chosen = offers.getOrNull(selectedIndex)
+            val chosen = visibleOffers.getOrNull(selectedIndex)
             if (chosen != null && roleCode == "buyer" && !isRfqConfirmed) {
                 PrimaryBottomButton(
                     text = stringResource(R.string.compare_confirm_btn, chosen.price, chosen.currency),

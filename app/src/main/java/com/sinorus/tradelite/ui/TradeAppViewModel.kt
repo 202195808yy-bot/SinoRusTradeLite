@@ -20,10 +20,14 @@ import com.sinorus.tradelite.core.network.ProductDto
 import com.sinorus.tradelite.core.network.RequestDto
 import com.sinorus.tradelite.core.network.ShipmentDto
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -70,7 +74,36 @@ class TradeAppViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(TradeUiState())
     val uiState: StateFlow<TradeUiState> = _uiState.asStateFlow()
 
+    private var bannerAutoDismissJob: Job? = null
+    private var errorAutoDismissJob: Job? = null
+
     init {
+        viewModelScope.launch {
+            _uiState.map { it.bannerMessage }.distinctUntilChanged().collect { msg ->
+                bannerAutoDismissJob?.cancel()
+                if (!msg.isNullOrBlank()) {
+                    bannerAutoDismissJob = viewModelScope.launch {
+                        delay(3500L)
+                        _uiState.update { state ->
+                            if (state.bannerMessage == msg) state.copy(bannerMessage = null) else state
+                        }
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            _uiState.map { it.errorMessage }.distinctUntilChanged().collect { err ->
+                errorAutoDismissJob?.cancel()
+                if (!err.isNullOrBlank()) {
+                    errorAutoDismissJob = viewModelScope.launch {
+                        delay(5000L)
+                        _uiState.update { state ->
+                            if (state.errorMessage == err) state.copy(errorMessage = null) else state
+                        }
+                    }
+                }
+            }
+        }
         if (repo.sessionFlow.value != null) {
             refreshAll()
         }
@@ -82,7 +115,20 @@ class TradeAppViewModel @Inject constructor(
         else -> zh
     }
 
+    private fun stageLabel(stageCode: String): String = when (stageCode.uppercase()) {
+        "RFQ_CONFIRMED" -> tr("规格确认与签约", "Подтверждение и подписание", "Confirmation & Signing")
+        "PRODUCTION" -> tr("生产备货", "Производство", "Production")
+        "PACKAGING" -> tr("打包贴标", "Упаковка и маркировка", "Packaging & Labeling")
+        "DISPATCHED" -> tr("批次发运", "Отгрузка партии", "Batch Dispatched")
+        "CUSTOMS" -> tr("口岸报关", "Таможенная очистка", "Customs Clearance")
+        "DELIVERED" -> tr("仓库签收", "Доставка на склад", "Warehouse Delivery")
+        "SETTLED" -> tr("财务结算与归档", "Финансовый расчёт", "Settlement & Archiving")
+        else -> stageCode
+    }
+
     fun clearBanner() {
+        bannerAutoDismissJob?.cancel()
+        errorAutoDismissJob?.cancel()
         _uiState.update { it.copy(bannerMessage = null, errorMessage = null) }
     }
 
@@ -315,7 +361,13 @@ class TradeAppViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repo.completeStage(orderId, orderNumber, stageCode, actualDate, note, photoUrl)
                 .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("阶段 $stageCode 已完成", "Этап $stageCode выполнен", "Stage $stageCode completed")) }
+                    val stageName = stageLabel(stageCode)
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            bannerMessage = tr("阶段「$stageName」已完成", "Этап «$stageName» выполнен", "Stage \"$stageName\" completed")
+                        )
+                    }
                     refreshAll()
                 }
                 .onFailure { err ->

@@ -232,8 +232,19 @@ fun OrderDetailScreen(
             }
         }
         state.errorMessage?.let { err ->
-            Surface(shape = RoundedCornerShape(10.dp), color = StatusRedSoft, modifier = Modifier.fillMaxWidth()) {
-                Text(pickBilingualMessage(currentLang, err), color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StatusRedSoft,
+                modifier = Modifier.fillMaxWidth().clickable { viewModel.clearBanner() }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(pickBilingualMessage(currentLang, err), color = StatusRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Text("✕", color = StatusRed, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                }
             }
         }
 
@@ -400,17 +411,35 @@ fun OrderDetailScreen(
         } else {
             when (activeTab) {
                 0 -> {
-                    // Tab 0: Stages (FR-018 with Sequential Unlock + Role Guard + Closed-Loop Preconditions)
+                    // Tab 0: Stages (FR-018 with Canonical 1->7 Ordering + Sequential Unlock + Closed-Loop Preconditions)
+                    val stageOrder = mapOf(
+                        "RFQ_CONFIRMED" to 1,
+                        "PRODUCTION" to 2,
+                        "PACKAGING" to 3,
+                        "DISPATCHED" to 4,
+                        "CUSTOMS" to 5,
+                        "DELIVERED" to 6,
+                        "SETTLED" to 7
+                    )
+                    val orderedStages = activeOrder.stages.sortedBy { stageOrder[it.stageCode] ?: 99 }
                     val hasShipment = orderShipments.isNotEmpty()
+                    val requiredTypeIds = state.documentTypes.filter { it.isRequired }.map { it.id }.toSet()
+                    val verifiedTypeIds = orderDocs.filter { it.status == "verified" }.map { it.type }.toSet()
+                    val allCustomsDocsVerified = if (requiredTypeIds.isNotEmpty()) {
+                        requiredTypeIds.all { it in verifiedTypeIds }
+                    } else {
+                        orderDocs.count { it.status == "verified" } >= 4
+                    }
                     val hasConfirmedPayment = state.payments.any { it.order == activeOrder.id && it.status == "confirmed" }
                     var allPrevDone = true
-                    activeOrder.stages.forEach { st ->
+                    orderedStages.forEach { st ->
                         val isDone = st.status == "completed"
                         val isCurrentStep = !isDone && allPrevDone
                         val isRoleAllowed = roleCode in (STAGE_ALLOWED_ROLES[st.stageCode] ?: setOf("supplier", "logistics", "admin"))
                         val canComplete = isCurrentStep && isRoleAllowed
                         val ownerText = stageOwnerLabel(st.stageCode, currentLang)
                         val needsShipment = st.stageCode == "DISPATCHED" && !hasShipment
+                        val needsCustomsVerify = st.stageCode == "CUSTOMS" && !allCustomsDocsVerified
                         val needsPaymentConfirm = st.stageCode == "SETTLED" && !hasConfirmedPayment
                         if (!isDone) allPrevDone = false
 
@@ -440,6 +469,12 @@ fun OrderDetailScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = StatusAmber
                                             )
+                                        } else if (isCurrentStep && needsCustomsVerify) {
+                                            Text(
+                                                text = pickByLang(currentLang, "需先在「单证」中核验通过全部必需单证", "Сначала проверьте обязательные документы", "Verify all required docs first"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = StatusAmber
+                                            )
                                         } else if (isCurrentStep && needsPaymentConfirm) {
                                             Text(
                                                 text = pickByLang(currentLang, "需先由财务核销确认款项", "Требуется подтверждение оплаты", "Awaiting payment confirmation"),
@@ -460,6 +495,23 @@ fun OrderDetailScreen(
                                     ) {
                                         Text(
                                             text = pickByLang(currentLang, "去录发运 →", "Отгрузка →", "Add Batch →"),
+                                            color = BrandBlue,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                } else if (canComplete && needsCustomsVerify) {
+                                    Surface(
+                                        onClick = {
+                                            viewModel.selectDocOrder(activeOrder.id)
+                                            onNavigate(Routes.DOCUMENTS)
+                                        },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = BrandBlueSoft
+                                    ) {
+                                        Text(
+                                            text = pickByLang(currentLang, "去核验单证 →", "К документам →", "Verify Docs →"),
                                             color = BrandBlue,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,

@@ -259,8 +259,9 @@ fun DocumentsScreen(
         }
     }
 
-    // Expiring count (FR-024)
-    val expiringCount = state.documents.count { it.isExpired || it.isExpiringSoon }
+    // Expiring count scoped to the currently selected order
+    val currentOrderDocs = state.documents.filter { state.orders.isEmpty() || it.order == activeOrderId }
+    val expiringCount = currentOrderDocs.count { it.isExpired || it.isExpiringSoon }
 
     Column(
         modifier = Modifier
@@ -287,13 +288,45 @@ fun DocumentsScreen(
                     color = TextMain
                 )
                 if (activeOrder != null) {
-                    val docUnit = if (lang == "zh") "份单证" else if (lang == "ru") "док." else "docs"
-                    val orderDocCount = state.documents.count { state.orders.isEmpty() || it.order == activeOrderId }
-                    Text(
-                        text = "${activeOrder.number} · $orderDocCount $docUnit",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted
-                    )
+                    val orderDocCount = currentOrderDocs.size
+                    val hasMultipleOrders = state.orders.size > 1
+                    val docUnit = pickByLang(lang, "份单证", "док.", "docs")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = BrandBlueSoft,
+                            modifier = if (hasMultipleOrders) Modifier.clickable { showOrderPicker = true } else Modifier
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = activeOrder.number,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = BrandBlue
+                                )
+                                if (hasMultipleOrders) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = BrandBlue,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = "· $orderDocCount $docUnit",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted
+                        )
+                    }
                 }
             }
             if (canScan) {
@@ -374,61 +407,7 @@ fun DocumentsScreen(
             }
         }
 
-        // Compact Order Selector Bar + Searchable Picker Dialog (scales to 50+ orders)
-        if (activeOrder != null) {
-            val activeTitle = pickTranslatedTitle(lang, activeOrder.requestTitle, activeOrder.requestTitleTranslated, "")
-            val hasMultipleOrders = state.orders.size > 1
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .then(if (hasMultipleOrders) Modifier.clickable { showOrderPicker = true } else Modifier),
-                shape = RoundedCornerShape(10.dp),
-                color = CardWhite,
-                border = BorderStroke(1.dp, CardBorder)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (activeTitle.isNotBlank()) "${activeOrder.number} · $activeTitle" else activeOrder.number,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = BrandBlue,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (hasMultipleOrders) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(start = 8.dp)
-                        ) {
-                            Text(
-                                text = pickByLang(
-                                    lang,
-                                    "切换 (${state.orders.size})",
-                                    "Выбрать (${state.orders.size})",
-                                    "Switch (${state.orders.size})"
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextMuted,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Icon(
-                                imageVector = Icons.Outlined.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = TextMuted,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        // Searchable Order Picker Dialog (opened from header pill)
 
         if (showOrderPicker) {
             val q = orderPickerQuery.trim().lowercase()
@@ -818,7 +797,7 @@ fun DocumentsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = stringResource(R.string.fm5_completeness_title),
+                                    text = pickByLang(lang, "订单必传单证完整性", "Комплектность документов", "Required Documents"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = TextMain
@@ -1036,15 +1015,45 @@ fun DocumentsScreen(
                                 }
 
                                 val expiryTrimmed = expiresAtInput.trim()
-                                val expiryInvalid = expiryTrimmed.isNotEmpty() && !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(expiryTrimmed)
+                                val normalizedExpiry: String? = when {
+                                    expiryTrimmed.isEmpty() -> null
+                                    Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(expiryTrimmed) -> expiryTrimmed
+                                    Regex("^\\d{2}\\.\\d{2}\\.\\d{4}$").matches(expiryTrimmed) -> {
+                                        val p = expiryTrimmed.split(".")
+                                        "${p[2]}-${p[1]}-${p[0]}"
+                                    }
+                                    else -> ""
+                                }
+                                val expiryInvalid = expiryTrimmed.isNotEmpty() && normalizedExpiry.isNullOrEmpty()
                                 OutlinedTextField(
                                     value = expiresAtInput,
                                     onValueChange = { expiresAtInput = it },
-                                    label = { Text(stringResource(R.string.fm5_expiry_label)) },
-                                    placeholder = { Text("2027-01-15") },
+                                    label = {
+                                        Text(
+                                            pickByLang(
+                                                lang,
+                                                "证书到期日期（选填，年-月-日）",
+                                                "Срок действия (необяз., ДД.ММ.ГГГГ)",
+                                                "Expiry Date (optional, YYYY-MM-DD)"
+                                            )
+                                        )
+                                    },
+                                    placeholder = {
+                                        Text(pickByLang(lang, "2027-01-15", "15.01.2027", "2027-01-15"))
+                                    },
                                     isError = expiryInvalid,
                                     supportingText = if (expiryInvalid) {
-                                        { Text("YYYY-MM-DD (e.g. 2027-01-15)", color = StatusRed) }
+                                        {
+                                            Text(
+                                                pickByLang(
+                                                    lang,
+                                                    "请按 年-月-日 格式填写（如 2027-01-15）",
+                                                    "Формат ДД.ММ.ГГГГ (напр. 15.01.2027)",
+                                                    "Use YYYY-MM-DD (e.g. 2027-01-15)"
+                                                ),
+                                                color = StatusRed
+                                            )
+                                        }
                                     } else null,
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
@@ -1134,20 +1143,26 @@ fun DocumentsScreen(
                                     }
                                 } else {
                                     Text(
-                                        text = stringResource(R.string.fm5_no_file_selected),
+                                        text = pickByLang(
+                                            lang,
+                                            "请先「拍照扫描」或「选择本地文件」后再上传",
+                                            "Сначала сделайте фотоскан или выберите файл для загрузки",
+                                            "Please scan a photo or pick a file before uploading"
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = TextMuted
+                                        color = StatusAmber
                                     )
                                 }
 
+                                val hasPickedFile = pickedFileBytes?.isNotEmpty() == true
                                 PrimaryBottomButton(
                                     text = stringResource(R.string.fm5_submit_upload),
-                                    enabled = !state.isLoading && (selectedDocTypeId != null) && !expiryInvalid && !isSelectedVerified,
+                                    enabled = !state.isLoading && (selectedDocTypeId != null) && hasPickedFile && !expiryInvalid && !isSelectedVerified,
                                     onClick = {
                                         val typeId = selectedDocTypeId ?: return@PrimaryBottomButton
+                                        val bytesToUpload = pickedFileBytes?.takeIf { it.isNotEmpty() } ?: return@PrimaryBottomButton
                                         val fname = pickedFileName ?: "doc_${System.currentTimeMillis()}.pdf"
-                                        val bytesToUpload = pickedFileBytes
-                                        val expiryClean = expiresAtInput.trim().ifBlank { null }
+                                        val expiryClean = normalizedExpiry?.ifBlank { null }
                                         viewModel.uploadDocument(
                                             orderId = activeOrderId,
                                             orderNumber = activeOrder?.number ?: "TR-2026-0418",
@@ -1157,9 +1172,7 @@ fun DocumentsScreen(
                                             mimeType = pickedMimeType,
                                             expiresAt = expiryClean,
                                             onUploaded = { created ->
-                                                if (bytesToUpload != null) {
-                                                    saveDocToLocalCache(context, created.id, bytesToUpload)
-                                                }
+                                                saveDocToLocalCache(context, created.id, bytesToUpload)
                                                 pickedFileName = null
                                                 pickedFileBytes = null
                                                 pickedPreviewBitmap = null

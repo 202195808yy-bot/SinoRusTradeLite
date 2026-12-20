@@ -1,6 +1,12 @@
 package com.sinorus.tradelite.ui.order
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,14 +26,25 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +58,8 @@ import com.sinorus.tradelite.core.designsystem.CardBorder
 import com.sinorus.tradelite.core.designsystem.CleanWhiteCard
 import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.PrimaryBottomButton
+import com.sinorus.tradelite.core.designsystem.StatusAmber
+import com.sinorus.tradelite.core.designsystem.StatusAmberSoft
 import com.sinorus.tradelite.core.designsystem.StatusGreen
 import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
 import com.sinorus.tradelite.core.designsystem.StatusRed
@@ -50,6 +69,14 @@ import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.ui.TradeAppViewModel
+import java.security.MessageDigest
+
+private fun computeSignedDigest(baseSha256: String, strokeSummary: String): String {
+    if (baseSha256.isBlank() || strokeSummary.isBlank()) return baseSha256
+    val bytes = MessageDigest.getInstance("SHA-256")
+        .digest("$baseSha256|$strokeSummary".toByteArray(Charsets.UTF_8))
+    return bytes.joinToString("") { "%02x".format(it) }
+}
 
 @Composable
 fun OrderCreateScreen(
@@ -60,8 +87,20 @@ fun OrderCreateScreen(
     val state by viewModel.uiState.collectAsState()
     val currentLang by LocaleHelper.currentLang.collectAsState()
     val offer = state.selectedOffer ?: state.offers.firstOrNull()
-    val sha256 = state.pendingSignatureSha256 ?: ""
+    val baseSha256 = state.pendingSignatureSha256 ?: ""
     var agreed by remember { mutableStateOf(true) }
+    val strokes = remember { mutableStateListOf<SnapshotStateList<Offset>>() }
+    val totalPoints = strokes.sumOf { it.size }
+    val hasSignature = totalPoints >= 5
+
+    val strokeSummary = if (hasSignature) {
+        val firstPt = strokes.first().first()
+        val lastPt = strokes.last().last()
+        "strokes=${strokes.size};pts=$totalPoints;s=${firstPt.x.toInt()},${firstPt.y.toInt()};e=${lastPt.x.toInt()},${lastPt.y.toInt()}"
+    } else ""
+    val effectiveSha256 = remember(baseSha256, strokeSummary) {
+        computeSignedDigest(baseSha256, strokeSummary)
+    }
 
     val supplierLabel = offer?.let {
         pickByLang(currentLang, it.supplierCompanyCn, it.supplierCompanyRu, "#${it.supplierCompany}")
@@ -80,7 +119,11 @@ fun OrderCreateScreen(
                 Text(stringResource(R.string.order_create_title), color = TextMain, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(supplierLabel, color = TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 2)
             }
-            PillBadge("UC-04/05", BrandBlueSoft, BrandBlue)
+            PillBadge(
+                pickByLang(currentLang, "电子签约", "Подпись", "E-Sign"),
+                BrandBlueSoft,
+                BrandBlue
+            )
         }
 
         state.errorMessage?.let { err ->
@@ -111,16 +154,123 @@ fun OrderCreateScreen(
             }
         }
 
-        // SHA-256 E-Signature preview card (63-FZ PEP)
+        // Handwritten Signature Pad + SHA-256 E-Signature binding (63-FZ PEP)
         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = pickByLang(currentLang, "手写签字确认", "Рукописная подпись", "Handwritten Signature"),
+                        fontWeight = FontWeight.Bold,
+                        color = TextMain
+                    )
+                    if (strokes.isNotEmpty()) {
+                        TextButton(onClick = { strokes.clear() }) {
+                            Text(
+                                pickByLang(currentLang, "清除重写", "Очистить", "Clear"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = StatusRed
+                            )
+                        }
+                    } else {
+                        PillBadge(
+                            pickByLang(currentLang, "必填", "Обязательно", "Required"),
+                            StatusAmberSoft,
+                            StatusAmber
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFF8FAFC),
+                    border = BorderStroke(1.5.dp, if (hasSignature) StatusGreen else CardBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFF8FAFC))
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        down.consume()
+                                        val currentStroke = mutableStateListOf(down.position)
+                                        strokes.add(currentStroke)
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            event.changes.forEach { change ->
+                                                if (change.pressed) {
+                                                    currentStroke.add(change.position)
+                                                    change.consume()
+                                                }
+                                            }
+                                        } while (event.changes.any { it.pressed })
+                                    }
+                                }
+                        ) {
+                            // Subtle baseline guide for signing
+                            val baselineY = size.height * 0.78f
+                            drawLine(
+                                color = Color(0xFFE2E8F0),
+                                start = Offset(24f, baselineY),
+                                end = Offset(size.width - 24f, baselineY),
+                                strokeWidth = 2f
+                            )
+                            val inkColor = Color(0xFF0F172A)
+                            val strokeStyle = Stroke(
+                                width = 3.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                            strokes.forEach { pts ->
+                                if (pts.size == 1) {
+                                    drawCircle(color = inkColor, radius = 2.dp.toPx(), center = pts.first())
+                                } else if (pts.size > 1) {
+                                    val path = Path().apply {
+                                        moveTo(pts.first().x, pts.first().y)
+                                        for (i in 1 until pts.size) {
+                                            lineTo(pts[i].x, pts[i].y)
+                                        }
+                                    }
+                                    drawPath(path = path, color = inkColor, style = strokeStyle)
+                                }
+                            }
+                        }
+
+                        if (strokes.isEmpty()) {
+                            Text(
+                                text = pickByLang(
+                                    currentLang,
+                                    "请在此区域内手写签名",
+                                    "Поставьте подпись пальцем в этой области",
+                                    "Sign here with your finger"
+                                ),
+                                color = TextMuted.copy(alpha = 0.75f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.align(Alignment.Center)
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = CardBorder)
+
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.order_sha256_label), fontWeight = FontWeight.Bold, color = TextMain)
-                    PillBadge("SHA-256", StatusGreenSoft, StatusGreen)
+                    PillBadge(
+                        if (hasSignature) pickByLang(currentLang, "已绑定手签 SHA-256", "SHA-256 с подписью", "Signed SHA-256")
+                        else "SHA-256",
+                        if (hasSignature) StatusGreenSoft else BrandBlueSoft,
+                        if (hasSignature) StatusGreen else BrandBlue
+                    )
                 }
                 Surface(shape = RoundedCornerShape(8.dp), color = BrandBlueSoft.copy(alpha = 0.35f), modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = sha256.ifBlank { "—" },
+                        text = effectiveSha256.ifBlank { "—" },
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMain,
@@ -136,12 +286,25 @@ fun OrderCreateScreen(
             }
         }
 
+        if (!hasSignature) {
+            Text(
+                text = pickByLang(
+                    currentLang,
+                    "请先在上方签字区完成手写签名，再提交确认订单。",
+                    "Сначала поставьте подпись выше, чтобы подтвердить заказ.",
+                    "Please draw your signature above before confirming the order."
+                ),
+                color = StatusAmber,
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+
         PrimaryBottomButton(
             text = stringResource(R.string.order_submit_btn),
-            enabled = agreed && offer != null && !state.isLoading,
+            enabled = agreed && hasSignature && offer != null && !state.isLoading,
             onClick = {
-                if (offer != null) {
-                    viewModel.confirmOffer(offer.id, sha256, onOrderCreated = onSubmitted)
+                if (offer != null && hasSignature) {
+                    viewModel.confirmOffer(offer.id, effectiveSha256, onOrderCreated = onSubmitted)
                 }
             }
         )

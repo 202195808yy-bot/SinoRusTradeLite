@@ -35,12 +35,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,10 +53,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -80,6 +85,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
+import com.sinorus.tradelite.core.localizedStatus
+import com.sinorus.tradelite.core.pickByLang
+import com.sinorus.tradelite.core.pickTranslatedTitle
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueBorder
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
@@ -115,6 +123,7 @@ private val SCAN_ROLES = setOf("supplier", "logistics", "customs")
 @Composable
 fun DocumentsScreen(
     viewModel: TradeAppViewModel,
+    onBack: () -> Unit = {},
     onNavigate: (String) -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -131,6 +140,8 @@ fun DocumentsScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0=Docs, 1=Completeness, 2=Upload
     var listFilter by remember { mutableStateOf("all") } // all, expiring, pending
+    var showOrderPicker by remember { mutableStateOf(false) }
+    var orderPickerQuery by remember { mutableStateOf("") }
 
     val activeOrderId = state.selectedDocOrderId ?: state.orders.firstOrNull()?.id ?: 1L
     val activeOrder = state.orders.firstOrNull { it.id == activeOrderId }
@@ -215,10 +226,13 @@ fun DocumentsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(CardWhite)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(start = 4.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = TextMain)
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.fm5_title),
@@ -313,34 +327,166 @@ fun DocumentsScreen(
             }
         }
 
-        // Order Selector Strip
-        if (state.orders.isNotEmpty()) {
-            Row(
+        // Compact Order Selector Bar + Searchable Picker Dialog (scales to 50+ orders)
+        if (activeOrder != null) {
+            val activeTitle = pickTranslatedTitle(lang, activeOrder.requestTitle, activeOrder.requestTitleTranslated, "")
+            val hasMultipleOrders = state.orders.size > 1
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .then(if (hasMultipleOrders) Modifier.clickable { showOrderPicker = true } else Modifier),
+                shape = RoundedCornerShape(10.dp),
+                color = CardWhite,
+                border = BorderStroke(1.dp, CardBorder)
             ) {
-                state.orders.forEach { ord ->
-                    val selected = ord.id == activeOrderId
-                    FilterChip(
-                        selected = selected,
-                        onClick = { viewModel.selectDocOrder(ord.id) },
-                        label = {
-                            Text(
-                                text = ord.number,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = BrandBlueSoft,
-                            selectedLabelColor = BrandBlue
-                        )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (activeTitle.isNotBlank()) "${activeOrder.number} · $activeTitle" else activeOrder.number,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = BrandBlue,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    if (hasMultipleOrders) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(start = 8.dp)
+                        ) {
+                            Text(
+                                text = pickByLang(
+                                    lang,
+                                    "切换 (${state.orders.size})",
+                                    "Выбрать (${state.orders.size})",
+                                    "Switch (${state.orders.size})"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = TextMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
+        }
+
+        if (showOrderPicker) {
+            val q = orderPickerQuery.trim().lowercase()
+            val matchedOrders = state.orders.filter { ord ->
+                q.isEmpty() ||
+                    ord.number.lowercase().contains(q) ||
+                    (ord.requestTitle ?: "").lowercase().contains(q) ||
+                    (ord.requestTitleTranslated ?: "").lowercase().contains(q) ||
+                    (ord.supplierCompanyCn ?: "").lowercase().contains(q) ||
+                    (ord.supplierCompanyRu ?: "").lowercase().contains(q) ||
+                    (ord.buyerCompanyCn ?: "").lowercase().contains(q) ||
+                    (ord.buyerCompanyRu ?: "").lowercase().contains(q)
+            }
+            AlertDialog(
+                onDismissRequest = {
+                    showOrderPicker = false
+                    orderPickerQuery = ""
+                },
+                title = {
+                    Text(
+                        text = pickByLang(lang, "选择要查看单证的订单", "Выберите заказ", "Select Order"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = orderPickerQuery,
+                            onValueChange = { orderPickerQuery = it },
+                            placeholder = {
+                                Text(
+                                    text = pickByLang(lang, "搜订单号、品名或企业...", "Поиск заказа...", "Search order, product..."),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = TextMuted) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (matchedOrders.isEmpty()) {
+                                Text(
+                                    text = pickByLang(lang, "未找到匹配订单", "Заказы не найдены", "No matching orders"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMuted,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            } else {
+                                matchedOrders.forEach { ord ->
+                                    val isSelected = ord.id == activeOrderId
+                                    val title = pickTranslatedTitle(lang, ord.requestTitle, ord.requestTitleTranslated, ord.number)
+                                    val counterparty = if (roleCode == "supplier") {
+                                        pickByLang(lang, ord.buyerCompanyCn, ord.buyerCompanyRu)
+                                    } else {
+                                        pickByLang(lang, ord.supplierCompanyCn, ord.supplierCompanyRu)
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSelected) BrandBlueSoft else PageBg,
+                                        border = BorderStroke(1.dp, if (isSelected) BrandBlue else CardBorder),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                viewModel.selectDocOrder(ord.id)
+                                                showOrderPicker = false
+                                                orderPickerQuery = ""
+                                            }
+                                    ) {
+                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(ord.number, fontWeight = FontWeight.Bold, color = BrandBlue, style = MaterialTheme.typography.labelLarge)
+                                                PillBadge(localizedStatus(ord.status), BrandBlueSoft, BrandBlue)
+                                            }
+                                            Text(title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (counterparty.isNotBlank()) {
+                                                Text(counterparty, style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showOrderPicker = false
+                        orderPickerQuery = ""
+                    }) {
+                        Text(pickByLang(lang, "关闭", "Закрыть", "Close"))
+                    }
+                }
+            )
         }
 
         // Role-aware Segmented Tabs (hide Upload tab entirely for read-only roles)

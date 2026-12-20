@@ -257,6 +257,7 @@ fun AppNavGraph(
                 ScreenSurface {
                     DocumentsScreen(
                         viewModel = sharedViewModel,
+                        onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) { launchSingleTop = true } }
                     )
                 }

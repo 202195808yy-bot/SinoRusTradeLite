@@ -89,6 +89,7 @@ fun OrderCreateScreen(
     val offer = state.selectedOffer ?: state.offers.firstOrNull()
     val baseSha256 = state.pendingSignatureSha256 ?: ""
     var agreed by remember { mutableStateOf(true) }
+    var showFullHash by remember { mutableStateOf(false) }
     val strokes = remember { mutableStateListOf<SnapshotStateList<Offset>>() }
     val totalPoints = strokes.sumOf { it.size }
     val hasSignature = totalPoints >= 5
@@ -259,23 +260,45 @@ fun OrderCreateScreen(
 
                 HorizontalDivider(color = CardBorder)
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.order_sha256_label), fontWeight = FontWeight.Bold, color = TextMain)
-                    PillBadge(
-                        if (hasSignature) pickByLang(currentLang, "已绑定手签 SHA-256", "SHA-256 с подписью", "Signed SHA-256")
-                        else "SHA-256",
-                        if (hasSignature) StatusGreenSoft else BrandBlueSoft,
-                        if (hasSignature) StatusGreen else BrandBlue
-                    )
-                }
-                Surface(shape = RoundedCornerShape(8.dp), color = BrandBlueSoft.copy(alpha = 0.35f), modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = effectiveSha256.ifBlank { "—" },
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMain,
-                        modifier = Modifier.padding(10.dp)
-                    )
+                val shortDigest = if (effectiveSha256.length > 12) {
+                    "${effectiveSha256.take(6)}…${effectiveSha256.takeLast(4)}"
+                } else effectiveSha256.ifBlank { "—" }
+                Surface(
+                    onClick = { showFullHash = !showFullHash },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (hasSignature) StatusGreenSoft else BrandBlueSoft.copy(alpha = 0.4f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (hasSignature) {
+                                    pickByLang(currentLang, "✓ 63-ФЗ 电子签章已绑定 · $shortDigest", "✓ 63-ФЗ ПЭП · $shortDigest", "✓ 63-FZ E-Sign · $shortDigest")
+                                } else {
+                                    pickByLang(currentLang, "63-ФЗ 电子签章 · 待手写签名", "63-ФЗ ПЭП · Ожидает подписи", "63-FZ E-Sign · Awaiting signature")
+                                },
+                                color = if (hasSignature) StatusGreen else TextMuted,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = if (showFullHash) "▴" else "▾",
+                                color = if (hasSignature) StatusGreen else TextMuted,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        if (showFullHash) {
+                            Text(
+                                text = "SHA-256: ${effectiveSha256.ifBlank { "—" }}",
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMain
+                            )
+                        }
+                    }
                 }
                 Surface(shape = RoundedCornerShape(10.dp), color = BrandBlueSoft.copy(alpha = 0.5f), modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {

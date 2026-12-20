@@ -84,6 +84,16 @@ private val STAGE_ALLOWED_ROLES = mapOf(
     "SETTLED" to setOf("finance", "buyer", "admin")
 )
 
+private fun stageOwnerLabel(stageCode: String, lang: String): String = when (stageCode.uppercase()) {
+    "RFQ_CONFIRMED" -> pickByLang(lang, "采购商 / 供应商", "Покупатель / Поставщик", "Buyer / Supplier")
+    "PRODUCTION", "PACKAGING" -> pickByLang(lang, "供应商", "Поставщик", "Supplier")
+    "DISPATCHED" -> pickByLang(lang, "供应商 / 物流商", "Поставщик / Логист", "Supplier / Logistics")
+    "CUSTOMS" -> pickByLang(lang, "报关代理", "Таможенный брокер", "Customs Broker")
+    "DELIVERED" -> pickByLang(lang, "采购商 / 物流商", "Покупатель / Логист", "Buyer / Logistics")
+    "SETTLED" -> pickByLang(lang, "采购商 / 财务", "Покупатель / Финансы", "Buyer / Finance")
+    else -> pickByLang(lang, "相关方", "Ответственный", "Assignee")
+}
+
 @Composable
 fun OrderDetailScreen(
     viewModel: TradeAppViewModel,
@@ -338,10 +348,16 @@ fun OrderDetailScreen(
         } else {
             when (activeTab) {
                 0 -> {
-                    // Tab 0: Stages (FR-018 with Role Guard + Date/Note/Photo Dialog)
+                    // Tab 0: Stages (FR-018 with Sequential Unlock + Role Guard + Owner Label)
+                    var allPrevDone = true
                     activeOrder.stages.forEach { st ->
                         val isDone = st.status == "completed"
-                        val canComplete = !isDone && roleCode in (STAGE_ALLOWED_ROLES[st.stageCode] ?: setOf("supplier", "logistics", "admin"))
+                        val isCurrentStep = !isDone && allPrevDone
+                        val isRoleAllowed = roleCode in (STAGE_ALLOWED_ROLES[st.stageCode] ?: setOf("supplier", "logistics", "admin"))
+                        val canComplete = isCurrentStep && isRoleAllowed
+                        val ownerText = stageOwnerLabel(st.stageCode, currentLang)
+                        if (!isDone) allPrevDone = false
+
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -356,7 +372,15 @@ fun OrderDetailScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextMuted
                                     )
+                                    if (!isDone) {
+                                        Text(
+                                            text = pickByLang(currentLang, "负责方：$ownerText", "Ответственный: $ownerText", "Owner: $ownerText"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isCurrentStep) BrandBlue else TextMuted
+                                        )
+                                    }
                                 }
+                                Spacer(Modifier.width(8.dp))
                                 if (isDone) {
                                     PillBadge(localizedStatus(st.status), StatusGreenSoft, StatusGreen)
                                 } else if (canComplete) {
@@ -366,8 +390,18 @@ fun OrderDetailScreen(
                                     }) {
                                         Text(stringResource(R.string.stage_complete_btn), style = MaterialTheme.typography.labelSmall)
                                     }
+                                } else if (isCurrentStep) {
+                                    PillBadge(
+                                        pickByLang(currentLang, "待处理", "В ожидании", "Awaiting"),
+                                        StatusAmberSoft,
+                                        StatusAmber
+                                    )
                                 } else {
-                                    PillBadge(localizedStatus(st.status), StatusAmberSoft, StatusAmber)
+                                    PillBadge(
+                                        pickByLang(currentLang, "待前置完成", "Ожидает этапа", "Locked"),
+                                        PageBg,
+                                        TextMuted
+                                    )
                                 }
                             }
                         }

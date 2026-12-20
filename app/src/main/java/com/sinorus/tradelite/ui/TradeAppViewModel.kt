@@ -425,8 +425,16 @@ class TradeAppViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repo.verifyDocument(docId)
-                .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("单证 #$docId 已核验通过", "Документ #$docId проверен", "Document #$docId verified")) }
+                .onSuccess { doc ->
+                    val nameZh = doc.typeNameCn?.takeIf { it.isNotBlank() } ?: doc.typeCode ?: "单证"
+                    val nameRu = doc.typeNameRu?.takeIf { it.isNotBlank() } ?: doc.typeCode ?: "Документ"
+                    val nameEn = doc.typeCode?.takeIf { it.isNotBlank() } ?: nameRu
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            bannerMessage = tr("「$nameZh」已核验通过", "Документ «$nameRu» проверен", "\"$nameEn\" verified")
+                        )
+                    }
                     refreshAll()
                 }
                 .onFailure { err ->
@@ -439,8 +447,16 @@ class TradeAppViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repo.rejectDocument(docId)
-                .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("单证 #$docId 已退回", "Документ #$docId отклонён", "Document #$docId rejected")) }
+                .onSuccess { doc ->
+                    val nameZh = doc.typeNameCn?.takeIf { it.isNotBlank() } ?: doc.typeCode ?: "单证"
+                    val nameRu = doc.typeNameRu?.takeIf { it.isNotBlank() } ?: doc.typeCode ?: "Документ"
+                    val nameEn = doc.typeCode?.takeIf { it.isNotBlank() } ?: nameRu
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            bannerMessage = tr("「$nameZh」已退回", "Документ «$nameRu» отклонён", "\"$nameEn\" rejected")
+                        )
+                    }
                     refreshAll()
                 }
                 .onFailure { err ->

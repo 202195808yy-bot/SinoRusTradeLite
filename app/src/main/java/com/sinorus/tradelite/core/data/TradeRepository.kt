@@ -1,5 +1,7 @@
 package com.sinorus.tradelite.core.data
 
+import com.sinorus.tradelite.core.LocaleHelper
+import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.auth.SessionManager
 import com.sinorus.tradelite.core.auth.UserSession
 import com.sinorus.tradelite.core.database.DocumentEntity
@@ -82,11 +84,27 @@ class TradeRepository @Inject constructor(
         "${body.service} v${body.version} (${body.status})"
     }
 
+    private fun localizeServerMessage(message: String): String {
+        val trimmed = message.trim()
+        if (!trimmed.contains(" / ")) return trimmed
+        val parts = trimmed.split(" / ").map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size < 2) return trimmed
+        val cjkRegex = Regex("[\\u4E00-\\u9FFF]")
+        val cyrRegex = Regex("[\\u0400-\\u04FF]")
+        return when (LocaleHelper.currentLang.value) {
+            "zh" -> parts.firstOrNull { cjkRegex.containsMatchIn(it) } ?: parts.last()
+            "ru" -> parts.firstOrNull { cyrRegex.containsMatchIn(it) } ?: parts.first()
+            else -> parts.firstOrNull { !cjkRegex.containsMatchIn(it) && !cyrRegex.containsMatchIn(it) }
+                ?: parts.first()
+        }
+    }
+
     private fun extractErrorDetail(raw: String?, fallback: String): String {
-        if (raw.isNullOrBlank()) return fallback
-        return runCatching {
+        if (raw.isNullOrBlank()) return localizeServerMessage(fallback)
+        val extracted = runCatching {
             JSONObject(raw).optString("detail").takeIf { it.isNotBlank() } ?: raw.take(180)
         }.getOrDefault(raw.take(180))
+        return localizeServerMessage(extracted)
     }
 
     private fun saveLoginSession(loginInput: String, body: LoginResponseDto): UserSession {
@@ -643,10 +661,11 @@ class TradeRepository @Inject constructor(
             if (res.isSuccessful && res.body() != null) {
                 Result.success(res.body()!!)
             } else if (res.code() in 400..499) {
+                val lang = LocaleHelper.currentLang.value
                 val fallback = when (res.code()) {
-                    403 -> "当前角色无该类型单证上传权限 (HTTP 403)"
-                    409 -> "该类型单证已核验归档，无法重复上传 (HTTP 409)"
-                    else -> "上传失败 (HTTP ${res.code()})"
+                    403 -> pickByLang(lang, "当前角色无该类型单证上传权限", "У вашей роли нет прав на загрузку этого документа", "Your role cannot upload this document type")
+                    409 -> pickByLang(lang, "该类型单证已核验归档，无法重复上传", "Документ этого типа уже проверен и закреплён", "This document type is already verified and locked")
+                    else -> pickByLang(lang, "上传失败 (HTTP ${res.code()})", "Ошибка загрузки (HTTP ${res.code()})", "Upload failed (HTTP ${res.code()})")
                 }
                 val detail = extractErrorDetail(res.errorBody()?.string(), fallback)
                 Result.failure(IllegalStateException(detail))

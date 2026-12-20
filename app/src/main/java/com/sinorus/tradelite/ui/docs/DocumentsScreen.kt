@@ -117,8 +117,50 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-private val UPLOAD_ROLES = setOf("buyer", "supplier", "logistics", "customs")
+private val UPLOAD_ROLES = setOf("buyer", "supplier", "logistics")
 private val SCAN_ROLES = setOf("supplier", "logistics", "customs")
+
+private val DOC_TYPE_UPLOAD_ROLES = mapOf(
+    "CONTRACT" to setOf("supplier", "buyer"),
+    "INVOICE" to setOf("supplier"),
+    "PACKING" to setOf("supplier", "logistics"),
+    "CERT_ORIG" to setOf("supplier")
+)
+
+private fun canRoleUploadDocType(roleCode: String, docTypeCode: String): Boolean {
+    if (roleCode !in UPLOAD_ROLES) return false
+    val allowed = DOC_TYPE_UPLOAD_ROLES[docTypeCode.uppercase()] ?: UPLOAD_ROLES
+    return roleCode in allowed
+}
+
+private fun ownerLabelForDocType(docTypeCode: String, lang: String): String = when (docTypeCode.uppercase()) {
+    "CONTRACT" -> pickByLang(lang, "由供应商/采购商上传", "Поставщик / Покупатель", "Supplier / Buyer")
+    "INVOICE" -> pickByLang(lang, "由供应商上传", "Поставщик", "Supplier")
+    "PACKING" -> pickByLang(lang, "由供应商/物流上传", "Поставщик / Логистика", "Supplier / Logistics")
+    "CERT_ORIG" -> pickByLang(lang, "由供应商上传", "Поставщик", "Supplier")
+    else -> pickByLang(lang, "由相关方上传", "Стороны сделки", "Trade parties")
+}
+
+private fun uploadHintForRole(roleCode: String, lang: String): String = when (roleCode) {
+    "buyer" -> pickByLang(
+        lang,
+        "采购商仅负责上传双方签章的外贸合同回签件；发票、装箱单与原产地证由供应商或物流上传。",
+        "Покупатель загружает подписанный контракт. Инвойс, упаковочный лист и сертификат загружают поставщик и логист.",
+        "Buyer uploads the countersigned contract. Invoice, packing list, and certificate are uploaded by supplier or logistics."
+    )
+    "logistics" -> pickByLang(
+        lang,
+        "物流商负责上传随货装箱单；合同、发票与原产地证由买卖双方上传。",
+        "Логист загружает упаковочный лист. Контракт, инвойс и сертификат загружают стороны сделки.",
+        "Logistics uploads the packing list. Contract, invoice, and certificate are uploaded by trade parties."
+    )
+    else -> pickByLang(
+        lang,
+        "供应商负责上传出口单证套件（合同、商业发票、装箱单、原产地证书）。",
+        "Поставщик загружает экспортный комплект (контракт, инвойс, упаковочный лист, сертификат).",
+        "Supplier uploads the export document set (contract, invoice, packing list, certificate of origin)."
+    )
+}
 
 @Composable
 fun DocumentsScreen(
@@ -158,9 +200,13 @@ fun DocumentsScreen(
     var previewLoading by remember { mutableStateOf(false) }
     var previewCachedLocally by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.documentTypes) {
-        if (selectedDocTypeId == null && state.documentTypes.isNotEmpty()) {
-            selectedDocTypeId = state.documentTypes.first().id
+    val uploadableDocTypes = remember(state.documentTypes, roleCode) {
+        state.documentTypes.filter { canRoleUploadDocType(roleCode, it.code) }
+    }
+
+    LaunchedEffect(uploadableDocTypes) {
+        if (uploadableDocTypes.isNotEmpty() && uploadableDocTypes.none { it.id == selectedDocTypeId }) {
+            selectedDocTypeId = uploadableDocTypes.first().id
         }
     }
 
@@ -549,13 +595,28 @@ fun DocumentsScreen(
             }
         }
         state.errorMessage?.let { err ->
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(StatusRedSoft)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clickable { viewModel.clearBanner() }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(text = err, style = MaterialTheme.typography.bodySmall, color = StatusRed)
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusRed,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "✕",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = StatusRed,
+                    modifier = Modifier.padding(start = 10.dp)
+                )
             }
         }
 
@@ -841,16 +902,24 @@ fun DocumentsScreen(
                                     PillBadge(text = stLabel, bg = stBg, fg = stFg)
                                 }
 
-                                if (canUpload && (item.status == "missing" || item.status == "rejected")) {
-                                    Button(
-                                        onClick = {
-                                            selectedDocTypeId = item.docTypeId
-                                            selectedTab = 2
-                                        },
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
-                                    ) {
-                                        Text(stringResource(R.string.fm5_upload_missing_btn))
+                                if (item.status == "missing" || item.status == "rejected") {
+                                    if (canRoleUploadDocType(roleCode, item.code)) {
+                                        Button(
+                                            onClick = {
+                                                selectedDocTypeId = item.docTypeId
+                                                selectedTab = 2
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
+                                        ) {
+                                            Text(stringResource(R.string.fm5_upload_missing_btn))
+                                        }
+                                    } else {
+                                        Text(
+                                            text = ownerLabelForDocType(item.code, lang),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextMuted
+                                        )
                                     }
                                 }
                             }
@@ -897,6 +966,12 @@ fun DocumentsScreen(
                                 )
 
                                 Text(
+                                    text = uploadHintForRole(roleCode, lang),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMuted
+                                )
+
+                                Text(
                                     text = stringResource(R.string.fm5_select_doctype),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = TextMuted
@@ -908,7 +983,7 @@ fun DocumentsScreen(
                                         .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    state.documentTypes.forEach { dt ->
+                                    uploadableDocTypes.forEach { dt ->
                                         val isSel = dt.id == selectedDocTypeId
                                         val isVerifiedType = statusByTypeId[dt.id] == "verified"
                                         val baseLabel = resolveDocTypeName(lang, dt.nameCn, dt.nameRu, dt.code)

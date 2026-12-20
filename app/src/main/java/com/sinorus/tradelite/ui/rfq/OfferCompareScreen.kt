@@ -140,7 +140,12 @@ fun OfferCompareScreen(
                 Text(stringResource(R.string.compare_title), color = TextMain, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(R.string.compare_live_sub), color = TextMuted, style = MaterialTheme.typography.labelSmall)
             }
-            PillBadge(if (roleCode == "supplier") "UC-02" else "UC-04", BrandBlueSoft, BrandBlue)
+            PillBadge(
+                if (roleCode == "supplier") pickByLang(currentLang, "报价提交", "Подача КП", "Quote")
+                else pickByLang(currentLang, "比价选标", "Сравнение", "Compare"),
+                BrandBlueSoft,
+                BrandBlue
+            )
         }
 
         // FR-012: RFQ Filter Bar (status + counterparty/date search + RFQ chips)

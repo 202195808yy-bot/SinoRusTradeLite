@@ -400,7 +400,9 @@ fun OrderDetailScreen(
         } else {
             when (activeTab) {
                 0 -> {
-                    // Tab 0: Stages (FR-018 with Sequential Unlock + Role Guard + Owner Label)
+                    // Tab 0: Stages (FR-018 with Sequential Unlock + Role Guard + Closed-Loop Preconditions)
+                    val hasShipment = orderShipments.isNotEmpty()
+                    val hasConfirmedPayment = state.payments.any { it.order == activeOrder.id && it.status == "confirmed" }
                     var allPrevDone = true
                     activeOrder.stages.forEach { st ->
                         val isDone = st.status == "completed"
@@ -408,6 +410,8 @@ fun OrderDetailScreen(
                         val isRoleAllowed = roleCode in (STAGE_ALLOWED_ROLES[st.stageCode] ?: setOf("supplier", "logistics", "admin"))
                         val canComplete = isCurrentStep && isRoleAllowed
                         val ownerText = stageOwnerLabel(st.stageCode, currentLang)
+                        val needsShipment = st.stageCode == "DISPATCHED" && !hasShipment
+                        val needsPaymentConfirm = st.stageCode == "SETTLED" && !hasConfirmedPayment
                         if (!isDone) allPrevDone = false
 
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
@@ -430,11 +434,60 @@ fun OrderDetailScreen(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (isCurrentStep) BrandBlue else TextMuted
                                         )
+                                        if (isCurrentStep && needsShipment) {
+                                            Text(
+                                                text = pickByLang(currentLang, "需先在「发运批次」录入运单", "Сначала добавьте отгрузку", "Add a shipment batch first"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = StatusAmber
+                                            )
+                                        } else if (isCurrentStep && needsPaymentConfirm) {
+                                            Text(
+                                                text = pickByLang(currentLang, "需先由财务核销确认款项", "Требуется подтверждение оплаты", "Awaiting payment confirmation"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = StatusAmber
+                                            )
+                                        }
                                     }
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 if (isDone) {
                                     PillBadge(localizedStatus(st.status), StatusGreenSoft, StatusGreen)
+                                } else if (canComplete && needsShipment) {
+                                    Surface(
+                                        onClick = { activeTab = 1 },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = BrandBlueSoft
+                                    ) {
+                                        Text(
+                                            text = pickByLang(currentLang, "去录发运 →", "Отгрузка →", "Add Batch →"),
+                                            color = BrandBlue,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                } else if (canComplete && needsPaymentConfirm) {
+                                    if (roleCode in setOf("finance", "admin")) {
+                                        Surface(
+                                            onClick = { onNavigate(Routes.PAYMENTS) },
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = BrandBlueSoft
+                                        ) {
+                                            Text(
+                                                text = pickByLang(currentLang, "去核销 →", "К оплате →", "Confirm Pay →"),
+                                                color = BrandBlue,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                            )
+                                        }
+                                    } else {
+                                        PillBadge(
+                                            pickByLang(currentLang, "待财务核销", "Ждёт финансов", "Awaiting Finance"),
+                                            StatusAmberSoft,
+                                            StatusAmber
+                                        )
+                                    }
                                 } else if (canComplete) {
                                     Button(onClick = {
                                         stageDate = LocalDate.now().toString()

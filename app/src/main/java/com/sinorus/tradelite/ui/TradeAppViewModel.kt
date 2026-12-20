@@ -114,9 +114,12 @@ class TradeAppViewModel @Inject constructor(
             val orgRes = repo.fetchOrganizations()
 
             val requests = reqRes.getOrDefault(_uiState.value.requests)
-            val openRfq = requests.firstOrNull { it.status != "confirmed" } ?: requests.firstOrNull()
-            val offers = if (openRfq != null) {
-                repo.compareOffers(openRfq.id).getOrDefault(_uiState.value.offers)
+            val currentReqId = _uiState.value.activeRequestId
+            val targetRfq = requests.firstOrNull { it.id == currentReqId }
+                ?: requests.firstOrNull { it.status != "confirmed" }
+                ?: requests.firstOrNull()
+            val fetchedOffers = if (targetRfq != null) {
+                repo.compareOffers(targetRfq.id).getOrDefault(_uiState.value.offers)
             } else emptyList()
 
             val anyOk = dashRes.isSuccess || ordRes.isSuccess || reqRes.isSuccess
@@ -124,6 +127,9 @@ class TradeAppViewModel @Inject constructor(
             val orgData = orgRes.getOrNull()
 
             _uiState.update {
+                val keepUserSelection = it.activeRequestId != null &&
+                    it.activeRequestId != targetRfq?.id &&
+                    requests.any { r -> r.id == it.activeRequestId }
                 it.copy(
                     isLoading = false,
                     isOnline = anyOk,
@@ -131,8 +137,8 @@ class TradeAppViewModel @Inject constructor(
                     dashboard = dashRes.getOrDefault(it.dashboard),
                     catalog = catRes.getOrDefault(it.catalog),
                     requests = requests,
-                    activeRequestId = openRfq?.id,
-                    offers = offers,
+                    activeRequestId = if (keepUserSelection) it.activeRequestId else targetRfq?.id,
+                    offers = if (keepUserSelection) it.offers else fetchedOffers,
                     orders = ordRes.getOrDefault(it.orders),
                     incidents = incRes.getOrDefault(it.incidents),
                     shipments = shipRes.getOrDefault(it.shipments),
@@ -151,9 +157,23 @@ class TradeAppViewModel @Inject constructor(
 
     fun selectRequest(requestId: Long) {
         viewModelScope.launch {
-            _uiState.update { it.copy(activeRequestId = requestId, isLoading = true, errorMessage = null) }
+            _uiState.update {
+                val switched = it.activeRequestId != requestId
+                it.copy(
+                    activeRequestId = requestId,
+                    offers = if (switched) emptyList() else it.offers,
+                    isLoading = true,
+                    errorMessage = null
+                )
+            }
             val offers = repo.compareOffers(requestId).getOrDefault(emptyList())
-            _uiState.update { it.copy(isLoading = false, offers = offers, activeRequestId = requestId) }
+            _uiState.update {
+                if (it.activeRequestId == requestId) {
+                    it.copy(isLoading = false, offers = offers, activeRequestId = requestId)
+                } else {
+                    it
+                }
+            }
         }
     }
 

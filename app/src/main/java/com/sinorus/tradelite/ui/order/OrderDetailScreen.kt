@@ -10,13 +10,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -35,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,7 +70,9 @@ import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.navigation.Routes
 import com.sinorus.tradelite.ui.TradeAppViewModel
+import java.text.NumberFormat
 import java.time.LocalDate
+import java.util.Locale
 
 private val STAGE_ALLOWED_ROLES = mapOf(
     "RFQ_CONFIRMED" to setOf("buyer", "supplier", "admin"),
@@ -78,6 +87,7 @@ private val STAGE_ALLOWED_ROLES = mapOf(
 @Composable
 fun OrderDetailScreen(
     viewModel: TradeAppViewModel,
+    onBack: () -> Unit = {},
     onNavigate: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -86,27 +96,7 @@ fun OrderDetailScreen(
     val roleCode = session?.roleCode ?: "buyer"
     val canCommercial = roleCode in setOf("buyer", "supplier", "finance", "admin")
 
-    // FR-016: Filter orders by status, counterparty/order number, and date
-    var searchQuery by remember { mutableStateOf("") }
-    var statusFilter by remember { mutableStateOf("all") }
-
-    val filteredOrders = state.orders.filter { ord ->
-        val matchesStatus = statusFilter == "all" || ord.status.equals(statusFilter, ignoreCase = true)
-        val q = searchQuery.trim().lowercase()
-        val matchesQuery = q.isEmpty() ||
-            ord.number.lowercase().contains(q) ||
-            (ord.requestTitle ?: "").lowercase().contains(q) ||
-            (ord.requestTitleTranslated ?: "").lowercase().contains(q) ||
-            (ord.supplierCompanyCn ?: "").lowercase().contains(q) ||
-            (ord.supplierCompanyRu ?: "").lowercase().contains(q) ||
-            (ord.buyerCompanyCn ?: "").lowercase().contains(q) ||
-            (ord.buyerCompanyRu ?: "").lowercase().contains(q) ||
-            (ord.createdAt ?: "").lowercase().contains(q)
-        matchesStatus && matchesQuery
-    }
-
-    val activeOrder = filteredOrders.firstOrNull { it.id == state.selectedOrderId }
-        ?: filteredOrders.firstOrNull()
+    val activeOrder = state.orders.firstOrNull { it.id == state.selectedOrderId }
         ?: state.orders.firstOrNull()
 
     // FR-017: 5-Tab Detail Workspace (Stages, Shipments, Docs, Incidents, Chat)
@@ -180,7 +170,7 @@ fun OrderDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingStageCode = null }) {
-                    Text("✕")
+                    Text(pickByLang(currentLang, "取消", "Отмена", "Cancel"))
                 }
             }
         )
@@ -193,50 +183,23 @@ fun OrderDetailScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = activeOrder?.let { "${it.number} · ${localizedStatus(it.status)}" } ?: stringResource(R.string.order_detail_title),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = TextMain
-        )
-
-        // FR-016: Search & Filter Orders Bar (Order #, Counterparty, Status, Date)
-        CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    label = { Text(stringResource(R.string.order_filter_placeholder)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf("all", "in_progress", "delivered", "completed").forEach { st ->
-                        FilterChip(
-                            selected = statusFilter == st,
-                            onClick = { statusFilter = st },
-                            label = { Text(localizedStatus(st), style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
-                }
-                if (filteredOrders.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        filteredOrders.forEach { ord ->
-                            FilterChip(
-                                selected = activeOrder?.id == ord.id,
-                                onClick = { viewModel.selectOrder(ord.id) },
-                                label = { Text(ord.number, style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
-                    }
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = TextMain)
             }
+            Text(
+                text = activeOrder?.let { "${it.number} · ${localizedStatus(it.status)}" } ?: stringResource(R.string.order_detail_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = TextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
         }
 
         state.bannerMessage?.let { rawMsg ->
@@ -245,7 +208,14 @@ fun OrderDetailScreen(
                 color = StatusGreenSoft,
                 modifier = Modifier.fillMaxWidth().clickable { viewModel.clearBanner() }
             ) {
-                Text(pickBilingualMessage(currentLang, rawMsg), color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(pickBilingualMessage(currentLang, rawMsg), color = StatusGreen, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Text("✕", color = StatusGreen, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                }
             }
         }
         state.errorMessage?.let { err ->
@@ -262,14 +232,39 @@ fun OrderDetailScreen(
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val displayTitle = pickTranslatedTitle(currentLang, ord.requestTitle, ord.requestTitleTranslated, ord.number)
-                    Text("$displayTitle$itemQtyText", fontWeight = FontWeight.Bold, color = TextMain)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "$displayTitle$itemQtyText",
+                            fontWeight = FontWeight.Bold,
+                            color = TextMain,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (state.lastSignatureSha256 != null) {
+                            PillBadge(
+                                text = pickByLang(currentLang, "已电子签章", "Подписано", "Signed"),
+                                bg = StatusGreenSoft,
+                                fg = StatusGreen
+                            )
+                        }
+                    }
                     Text(
                         text = stringResource(R.string.order_supplier_label, pickByLang(currentLang, ord.supplierCompanyCn, ord.supplierCompanyRu)),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted
                     )
                     if (canCommercial) {
-                        Text("${ord.totalAmount} ${ord.currency}", color = BrandBlue, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = formatOrderAmount(ord.totalAmount, ord.currency),
+                            color = BrandBlue,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium
+                        )
                     }
                     Text(
                         text = stringResource(R.string.order_progress_label, doneStages, ord.stages.size),
@@ -283,46 +278,48 @@ fun OrderDetailScreen(
                         color = BrandBlue,
                         trackColor = BrandBlueSoft
                     )
-                    state.lastSignatureSha256?.let { sig ->
-                        Text(
-                            text = "SHA-256: ${sig.take(24)}...",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = TextMuted
-                        )
-                    }
                 }
             }
         }
 
-        // Quick action chips
+        // Quick action chips (deduplicated: docs are directly in Tab 2 below)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (roleCode in setOf("supplier", "logistics", "customs")) {
-                AssistChip(onClick = { onNavigate(Routes.SCANNER) }, label = { Text(stringResource(R.string.order_chip_scan), maxLines = 1) })
+                AssistChip(
+                    onClick = { onNavigate(Routes.SCANNER) },
+                    leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(stringResource(R.string.order_chip_scan), maxLines = 1) }
+                )
             }
-            AssistChip(onClick = { onNavigate(Routes.TRACKING) }, label = { Text(stringResource(R.string.order_chip_track), maxLines = 1) })
             AssistChip(
-                onClick = {
-                    activeOrder?.let { viewModel.selectDocOrder(it.id) }
-                    onNavigate(Routes.DOCUMENTS)
-                },
-                label = { Text(stringResource(R.string.order_chip_docs), maxLines = 1) }
+                onClick = { onNavigate(Routes.TRACKING) },
+                leadingIcon = { Icon(Icons.Outlined.LocalShipping, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                label = { Text(stringResource(R.string.order_chip_track), maxLines = 1) }
             )
             if (canCommercial) {
-                AssistChip(onClick = { onNavigate(Routes.PAYMENTS) }, label = { Text(stringResource(R.string.order_chip_pay), maxLines = 1) })
+                AssistChip(
+                    onClick = { onNavigate(Routes.PAYMENTS) },
+                    leadingIcon = { Icon(Icons.Outlined.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(stringResource(R.string.order_chip_pay), maxLines = 1) }
+                )
             }
         }
 
-        // FR-017: 5-Tab Workspace inside Order Detail
+        val orderShipments = activeOrder?.let { o -> state.shipments.filter { it.order == o.id } }.orEmpty()
+        val orderDocs = activeOrder?.let { o -> state.documents.filter { it.order == o.id } }.orEmpty()
+        val orderIncidents = activeOrder?.let { o -> state.incidents.filter { it.order == o.id } }.orEmpty()
+        val orderMsgs = activeOrder?.let { o -> state.threads.filter { it.order == o.id }.flatMap { it.messages } }.orEmpty()
+
+        // FR-017: 5-Tab Workspace with live item counts
         val tabTitles = listOf(
             stringResource(R.string.order_tab_stages),
-            stringResource(R.string.order_tab_shipments),
-            stringResource(R.string.order_tab_docs),
-            stringResource(R.string.order_tab_incidents),
-            stringResource(R.string.order_tab_chat)
+            formatTabLabel(stringResource(R.string.order_tab_shipments), orderShipments.size),
+            formatTabLabel(stringResource(R.string.order_tab_docs), orderDocs.size),
+            formatTabLabel(stringResource(R.string.order_tab_incidents), orderIncidents.size),
+            formatTabLabel(stringResource(R.string.order_tab_chat), orderMsgs.size)
         )
         TabRow(selectedTabIndex = activeTab) {
             tabTitles.forEachIndexed { idx, title ->
@@ -378,15 +375,29 @@ fun OrderDetailScreen(
                 }
                 1 -> {
                     // Tab 1: Batch Shipments (FR-019 / UC-06)
-                    val orderShipments = state.shipments.filter { it.order == activeOrder.id }
-                    orderShipments.forEach { shp ->
+                    if (orderShipments.isEmpty()) {
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(shp.number, fontWeight = FontWeight.Bold, color = BrandBlue)
-                                    PillBadge(localizedStatus(shp.status), StatusGreenSoft, StatusGreen)
+                            Text(
+                                text = pickByLang(currentLang, "暂无发运批次记录", "Отгрузок пока нет", "No shipments yet"),
+                                modifier = Modifier.padding(14.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted
+                            )
+                        }
+                    } else {
+                        orderShipments.forEach { shp ->
+                            val carrier = localizeOrderCarrier(shp.carrierNameRu, currentLang)
+                            CleanWhiteCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { onNavigate(Routes.TRACKING) }
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(shp.number, fontWeight = FontWeight.Bold, color = BrandBlue)
+                                        PillBadge(localizedStatus(shp.status), StatusGreenSoft, StatusGreen)
+                                    }
+                                    Text("$carrier · ${shp.vehicleNo ?: "—"} · ${shp.trackingNo ?: "—"}", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                                 }
-                                Text("${shp.carrierNameRu ?: "—"} · ${shp.vehicleNo ?: "—"} · ${shp.trackingNo ?: "—"}", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                             }
                         }
                     }
@@ -444,20 +455,52 @@ fun OrderDetailScreen(
                     }
                 }
                 2 -> {
-                    // Tab 2: Linked Customs Documents
-                    val orderDocs = state.documents.filter { it.order == activeOrder.id }
-                    orderDocs.forEach { doc ->
+                    // Tab 2: Linked Customs Documents (no raw SHA-256 hash)
+                    if (orderDocs.isEmpty()) {
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(pickByLang(currentLang, doc.typeNameCn, doc.typeNameRu, doc.typeCode ?: "DOC"), fontWeight = FontWeight.Bold, color = TextMain)
-                                    Text("SHA-256: ${doc.fileHash.take(16)}...", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                            Text(
+                                text = pickByLang(currentLang, "该订单暂未上传报关单证", "Документы по заказу ещё не загружены", "No documents uploaded yet"),
+                                modifier = Modifier.padding(14.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted
+                            )
+                        }
+                    } else {
+                        orderDocs.forEach { doc ->
+                            val metaParts = buildList {
+                                if (doc.sizeKb > 0) add("${doc.sizeKb} KB")
+                                doc.expiresAt?.takeIf { it.isNotBlank() }?.let { exp ->
+                                    add(pickByLang(currentLang, "有效期至 $exp", "Годен до $exp", "Exp: $exp"))
                                 }
-                                PillBadge(localizedStatus(doc.status), if (doc.status == "verified") StatusGreenSoft else StatusAmberSoft, if (doc.status == "verified") StatusGreen else StatusAmber)
+                            }
+                            CleanWhiteCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    viewModel.selectDocOrder(activeOrder.id)
+                                    onNavigate(Routes.DOCUMENTS)
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(pickByLang(currentLang, doc.typeNameCn, doc.typeNameRu, doc.typeCode ?: "DOC"), fontWeight = FontWeight.Bold, color = TextMain)
+                                        if (metaParts.isNotEmpty()) {
+                                            Text(metaParts.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                        }
+                                        if (doc.isExpiringSoon && doc.daysUntilExpiry != null) {
+                                            Text(
+                                                text = pickByLang(currentLang, "剩余 ${doc.daysUntilExpiry} 天到期", "Осталось ${doc.daysUntilExpiry} дн.", "${doc.daysUntilExpiry}d left"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = StatusAmber,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                    PillBadge(localizedStatus(doc.status), if (doc.status == "verified") StatusGreenSoft else StatusAmberSoft, if (doc.status == "verified") StatusGreen else StatusAmber)
+                                }
                             }
                         }
                     }
@@ -468,21 +511,31 @@ fun OrderDetailScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(stringResource(R.string.order_chip_docs))
+                        Text(pickByLang(currentLang, "进入单证中心管理全部单证", "Открыть центр документов", "Manage All Documents"))
                     }
                 }
                 3 -> {
                     // Tab 3: Order Incidents & Reporting Form (FR-020)
-                    val orderIncidents = state.incidents.filter { it.order == activeOrder.id }
-                    orderIncidents.forEach { inc ->
+                    if (orderIncidents.isEmpty()) {
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(localizedIncidentType(inc.incidentType), fontWeight = FontWeight.Bold, color = StatusRed)
-                                    PillBadge(localizedStatus(inc.status), if (inc.status == "open") StatusRedSoft else StatusGreenSoft, if (inc.status == "open") StatusRed else StatusGreen)
+                            Text(
+                                text = pickByLang(currentLang, "当前订单暂无异常记录", "Инцидентов по заказу нет", "No incidents reported"),
+                                modifier = Modifier.padding(14.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted
+                            )
+                        }
+                    } else {
+                        orderIncidents.forEach { inc ->
+                            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(localizedIncidentType(inc.incidentType), fontWeight = FontWeight.Bold, color = StatusRed)
+                                        PillBadge(localizedStatus(inc.status), if (inc.status == "open") StatusRedSoft else StatusGreenSoft, if (inc.status == "open") StatusRed else StatusGreen)
+                                    }
+                                    Text(localizeIncidentDesc(inc.description, currentLang), style = MaterialTheme.typography.bodySmall, color = TextMain)
+                                    Text("${inc.reporterName ?: "—"} · ${(inc.createdAt ?: "").replace("T", " ").take(16)}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                                 }
-                                Text(inc.description, style = MaterialTheme.typography.bodySmall, color = TextMain)
-                                Text("${inc.reporterName ?: "—"} · ${(inc.createdAt ?: "").replace("T", " ").take(16)}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                             }
                         }
                     }
@@ -548,25 +601,70 @@ fun OrderDetailScreen(
                 }
                 else -> {
                     // Tab 4: Linked Bilingual Messages
-                    val orderThreads = state.threads.filter { it.order == activeOrder.id }
-                    val msgs = orderThreads.flatMap { it.messages }.takeLast(5)
-                    msgs.forEach { m ->
+                    val msgs = orderMsgs.takeLast(5)
+                    if (msgs.isEmpty()) {
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(m.senderName ?: "—", fontWeight = FontWeight.Bold, color = BrandBlue, style = MaterialTheme.typography.labelMedium)
-                                Text(m.bodyOriginal, style = MaterialTheme.typography.bodySmall, color = TextMain)
-                                if (!m.bodyTranslated.isNullOrBlank()) {
-                                    Text(m.bodyTranslated, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                            Text(
+                                text = pickByLang(currentLang, "该订单暂无沟通消息", "Сообщений по заказу пока нет", "No messages for this order yet"),
+                                modifier = Modifier.padding(14.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted
+                            )
+                        }
+                    } else {
+                        msgs.forEach { m ->
+                            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(m.senderName ?: "—", fontWeight = FontWeight.Bold, color = BrandBlue, style = MaterialTheme.typography.labelMedium)
+                                    Text(m.bodyOriginal, style = MaterialTheme.typography.bodySmall, color = TextMain)
+                                    if (!m.bodyTranslated.isNullOrBlank()) {
+                                        Text(m.bodyTranslated, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                    }
                                 }
                             }
                         }
                     }
                     Button(onClick = { onNavigate(Routes.CHAT) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.order_tab_chat))
+                        Text(pickByLang(currentLang, "进入双语会话", "Открыть чат по заказу", "Open Bilingual Chat"))
                     }
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
     }
+}
+
+internal fun formatTabLabel(base: String, count: Int): String =
+    if (count > 0) "$base($count)" else base
+
+internal fun formatOrderAmount(raw: String, currency: String): String {
+    val num = raw.replace(",", "").trim().toDoubleOrNull()
+    val formatted = if (num != null) {
+        NumberFormat.getNumberInstance(Locale.US).apply {
+            minimumFractionDigits = 2
+            maximumFractionDigits = 2
+        }.format(num)
+    } else raw
+    return when (currency.uppercase()) {
+        "CNY", "RMB" -> "¥$formatted"
+        "RUB" -> "₽$formatted"
+        "USD" -> "$$formatted"
+        else -> "$formatted $currency"
+    }
+}
+
+private fun localizeOrderCarrier(raw: String?, lang: String): String {
+    val name = raw?.trim().orEmpty()
+    if (name.isBlank()) return "—"
+    if (lang == "zh" && name.contains("ЕвразияТрансЛогистик")) return "欧亚跨境物流有限公司"
+    if (lang == "en" && name.contains("ЕвразияТрансЛогистик")) return "EurasiaTransLogistics LLC"
+    return name
+}
+
+private fun localizeIncidentDesc(raw: String, lang: String): String {
+    val picked = pickBilingualMessage(lang, raw)
+    if (lang == "zh" && picked.contains("Забайкальск") && picked.contains("поддон")) {
+        return "后贝加尔斯克口岸过境前需对 3 号托盘增加防潮缠膜加固"
+    }
+    return picked
 }

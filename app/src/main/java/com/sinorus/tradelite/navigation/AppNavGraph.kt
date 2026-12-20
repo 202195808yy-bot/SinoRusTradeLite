@@ -48,6 +48,7 @@ import com.sinorus.tradelite.ui.home.HomeScreen
 import com.sinorus.tradelite.ui.logistics.TrackingScreen
 import com.sinorus.tradelite.ui.order.OrderCreateScreen
 import com.sinorus.tradelite.ui.order.OrderDetailScreen
+import com.sinorus.tradelite.ui.order.OrderListScreen
 import com.sinorus.tradelite.ui.rfq.CreateRequestScreen
 import com.sinorus.tradelite.ui.rfq.OfferCompareScreen
 import com.sinorus.tradelite.ui.scanner.ScannerScreen
@@ -60,6 +61,7 @@ object Routes {
     const val CREATE_RFQ = "create_rfq"
     const val COMPARE_OFFERS = "compare_offers"
     const val ORDER_CREATE = "order_create"
+    const val ORDER_LIST = "order_list"
     const val ORDER_DETAIL = "order_detail"
     const val SCANNER = "scanner"
     const val DOCUMENTS = "documents"
@@ -129,11 +131,11 @@ fun AppNavGraph(
                             )
                             NavigationBarItem(
                                 selected = currentRoute in setOf(
-                                    Routes.ORDER_DETAIL, Routes.COMPARE_OFFERS,
+                                    Routes.ORDER_LIST, Routes.ORDER_DETAIL, Routes.COMPARE_OFFERS,
                                     Routes.ORDER_CREATE, Routes.CREATE_RFQ,
                                     Routes.TRACKING, Routes.DOCUMENTS, Routes.PAYMENTS
                                 ),
-                                onClick = { navigateTab(Routes.ORDER_DETAIL) },
+                                onClick = { navigateTab(Routes.ORDER_LIST) },
                                 icon = { Icon(Icons.Outlined.Inventory2, contentDescription = null) },
                                 label = { Text(stringResource(R.string.nav_orders)) },
                                 colors = navItemColors
@@ -224,9 +226,21 @@ fun AppNavGraph(
                     )
                 }
             }
+            composable(Routes.ORDER_LIST) {
+                ScreenSurface {
+                    OrderListScreen(
+                        viewModel = sharedViewModel,
+                        onOpenOrderDetail = { navController.navigate(Routes.ORDER_DETAIL) }
+                    )
+                }
+            }
             composable(Routes.ORDER_DETAIL) {
                 ScreenSurface {
-                    OrderDetailScreen(viewModel = sharedViewModel, onNavigate = { navController.navigate(it) })
+                    OrderDetailScreen(
+                        viewModel = sharedViewModel,
+                        onBack = { navController.popBackStack() },
+                        onNavigate = { navController.navigate(it) }
+                    )
                 }
             }
             composable(Routes.SCANNER) {

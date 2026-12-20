@@ -119,12 +119,17 @@ fun HomeScreen(
     } else emptyList()
 
     // FR-009: Role-scoped today's tasks sorted chronologically by deadline (1:1 with KPI count)
+    val rfqTag = pickByLang(currentLang, "询报价", "Запрос", "RFQ")
+    val orderTag = pickByLang(currentLang, "订单履约", "Заказ", "Order")
+    val docTag = pickByLang(currentLang, "报关单证", "Документ", "Customs Doc")
+    val payTag = pickByLang(currentLang, "财务结算", "Оплата", "Settlement")
+
     val tasks = buildList {
         openRfqs.forEach { rfq ->
             add(
                 HomeTaskItem(
                     dealNo = rfq.number,
-                    ucCode = "UC-04",
+                    ucCode = rfqTag,
                     timeLabel = rfq.deadline ?: localizedStatus(rfq.status),
                     title = pickTranslatedTitle(currentLang, rfq.title, rfq.titleTranslated, rfq.number),
                     subtitle = "${rfq.qty} ${rfq.unit} · ${rfq.incoterms ?: "CIF"} · ${rfq.currency}",
@@ -150,7 +155,7 @@ fun HomeScreen(
             add(
                 HomeTaskItem(
                     dealNo = order.number,
-                    ucCode = "UC-05",
+                    ucCode = orderTag,
                     timeLabel = nextStageDeadline ?: stringResource(R.string.home_stages_progress, doneStages, order.stages.size),
                     title = pickTranslatedTitle(currentLang, order.requestTitle, order.requestTitleTranslated, order.number),
                     subtitle = orderSub,
@@ -169,7 +174,7 @@ fun HomeScreen(
             add(
                 HomeTaskItem(
                     dealNo = doc.orderNumber ?: "DOC #${doc.id}",
-                    ucCode = "UC-08",
+                    ucCode = docTag,
                     timeLabel = doc.expiresAt ?: localizedStatus(doc.status),
                     title = pickByLang(currentLang, doc.typeNameCn, doc.typeNameRu, doc.typeCode ?: "DOC"),
                     subtitle = stringResource(R.string.home_expires_kb, doc.expiresAt ?: "—", doc.sizeKb),
@@ -185,13 +190,18 @@ fun HomeScreen(
             )
         }
         pendingPays.forEach { pay ->
+            val methodLabel = when (pay.method.lowercase()) {
+                "bank_transfer", "wire", "swift" -> pickByLang(currentLang, "银行电汇", "Банковский перевод", "Bank Transfer")
+                "letter_of_credit", "lc", "l/c" -> pickByLang(currentLang, "信用证", "Аккредитив", "L/C")
+                else -> pay.method
+            }
             add(
                 HomeTaskItem(
                     dealNo = pay.number,
-                    ucCode = "UC-10",
+                    ucCode = payTag,
                     timeLabel = localizedStatus(pay.status),
                     title = "${pay.amount} ${pay.currency}",
-                    subtitle = stringResource(R.string.home_order_method, pay.orderNumber ?: "#${pay.order}", pay.method),
+                    subtitle = stringResource(R.string.home_order_method, pay.orderNumber ?: "#${pay.order}", methodLabel),
                     accentColor = StatusRed,
                     badgeBg = StatusRedSoft,
                     badgeFg = StatusRed,

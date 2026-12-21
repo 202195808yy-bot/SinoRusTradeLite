@@ -194,7 +194,7 @@ fun TrackingScreen(
                     FilterChip(
                         selected = item.id == shipment?.id,
                         onClick = { selectedShipmentId = item.id },
-                        label = { Text(item.number) },
+                        label = { Text(item.number, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = BrandBlueSoft,
                             selectedLabelColor = BrandBlue
@@ -436,7 +436,7 @@ fun TrackingScreen(
                                 FilterChip(
                                     selected = selectedProvider == code,
                                     onClick = { selectedProvider = code },
-                                    label = { Text(label) },
+                                    label = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = BrandBlueSoft,
                                         selectedLabelColor = BrandBlue
@@ -511,7 +511,7 @@ fun TrackingScreen(
                                 FilterChip(
                                     selected = selectedStatusCode == code,
                                     onClick = { selectedStatusCode = code },
-                                    label = { Text(label) },
+                                    label = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = BrandBlueSoft,
                                         selectedLabelColor = BrandBlue

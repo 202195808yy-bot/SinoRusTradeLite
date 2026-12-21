@@ -185,7 +185,7 @@ fun OfferCompareScreen(
                         FilterChip(
                             selected = statusFilter == st,
                             onClick = { statusFilter = st },
-                            label = { Text(if (st == "all") stringResource(R.string.filter_all) else localizedStatus(st), style = MaterialTheme.typography.labelSmall) }
+                            label = { Text(if (st == "all") stringResource(R.string.filter_all) else localizedStatus(st), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                         )
                     }
                 }
@@ -204,7 +204,7 @@ fun OfferCompareScreen(
                                     selectedIndex = 0
                                     viewModel.selectRequest(req.id)
                                 },
-                                label = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) }
+                                label = { Text(chipLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                             )
                         }
                     }
@@ -296,7 +296,7 @@ fun OfferCompareScreen(
                             FilterChip(
                                 selected = offerCurrency == cur,
                                 onClick = { offerCurrency = cur },
-                                label = { Text(cur, style = MaterialTheme.typography.labelSmall) }
+                                label = { Text(cur, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) }
                             )
                         }
                     }
@@ -386,12 +386,12 @@ fun OfferCompareScreen(
                 FilterChip(
                     selected = sortMode == "price",
                     onClick = { sortMode = "price"; selectedIndex = 0 },
-                    label = { Text(stringResource(R.string.rfq_sort_price), style = MaterialTheme.typography.labelSmall) }
+                    label = { Text(stringResource(R.string.rfq_sort_price), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 )
                 FilterChip(
                     selected = sortMode == "lead",
                     onClick = { sortMode = "lead"; selectedIndex = 0 },
-                    label = { Text(stringResource(R.string.rfq_sort_lead), style = MaterialTheme.typography.labelSmall) }
+                    label = { Text(stringResource(R.string.rfq_sort_lead), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 )
             }
         }

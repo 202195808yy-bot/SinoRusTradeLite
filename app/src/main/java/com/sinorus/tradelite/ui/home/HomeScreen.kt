@@ -309,7 +309,10 @@ fun HomeScreen(
                         label = {
                             Text(
                                 text = "$orgTitle · $roleLabel",
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     )
@@ -445,7 +448,7 @@ fun HomeScreen(
                             taskFilter = key
                             showAllTasks = false
                         },
-                        label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+                        label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                     )
                 }
             }
@@ -466,9 +469,9 @@ fun HomeScreen(
                 Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                     Box(modifier = Modifier.width(5.dp).fillMaxHeight().background(task.accentColor))
                     Column(modifier = Modifier.weight(1f).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(task.dealNo, color = TextMain, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(task.dealNo, color = TextMain, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                 PillBadge(task.ucCode, task.badgeBg, task.badgeFg)
                             }
                             PillBadge(task.timeLabel, task.badgeBg, task.badgeFg)
@@ -791,6 +794,9 @@ private fun QuickActionPill(
             color = fg,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
         )
     }

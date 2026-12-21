@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.NavHost
@@ -126,7 +127,7 @@ fun AppNavGraph(
                                 selected = currentRoute == Routes.HOME,
                                 onClick = { navigateTab(Routes.HOME) },
                                 icon = { Icon(Icons.Outlined.CheckBox, contentDescription = null) },
-                                label = { Text(stringResource(R.string.nav_tasks)) },
+                                label = { Text(stringResource(R.string.nav_tasks), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 colors = navItemColors
                             )
                             NavigationBarItem(
@@ -137,7 +138,7 @@ fun AppNavGraph(
                                 ),
                                 onClick = { navigateTab(Routes.ORDER_LIST) },
                                 icon = { Icon(Icons.Outlined.Inventory2, contentDescription = null) },
-                                label = { Text(stringResource(R.string.nav_orders)) },
+                                label = { Text(stringResource(R.string.nav_orders), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 colors = navItemColors
                             )
                             NavigationBarItem(
@@ -154,14 +155,14 @@ fun AppNavGraph(
                                         Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null)
                                     }
                                 },
-                                label = { Text(stringResource(R.string.nav_chat)) },
+                                label = { Text(stringResource(R.string.nav_chat), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 colors = navItemColors
                             )
                             NavigationBarItem(
                                 selected = currentRoute in setOf(Routes.SETTINGS, Routes.SYNC),
                                 onClick = { navigateTab(Routes.SETTINGS) },
                                 icon = { Icon(Icons.Outlined.GridView, contentDescription = null) },
-                                label = { Text(stringResource(R.string.nav_more)) },
+                                label = { Text(stringResource(R.string.nav_more), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 colors = navItemColors
                             )
                         }

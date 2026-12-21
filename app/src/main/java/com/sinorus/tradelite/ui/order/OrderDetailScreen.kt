@@ -742,7 +742,7 @@ fun OrderDetailScreen(
                                         FilterChip(
                                             selected = incType == tp,
                                             onClick = { incType = tp },
-                                            label = { Text(localizedIncidentType(tp), style = MaterialTheme.typography.labelSmall) }
+                                            label = { Text(localizedIncidentType(tp), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                         )
                                     }
                                 }

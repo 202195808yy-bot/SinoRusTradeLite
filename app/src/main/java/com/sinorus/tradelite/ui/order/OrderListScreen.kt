@@ -151,7 +151,10 @@ fun OrderListScreen(
                     label = {
                         Text(
                             text = if (count > 0) "${localizedStatus(st)} ($count)" else localizedStatus(st),
-                            style = MaterialTheme.typography.labelSmall
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 )

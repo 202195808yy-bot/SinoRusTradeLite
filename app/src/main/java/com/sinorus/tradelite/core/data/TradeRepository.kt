@@ -50,6 +50,8 @@ import com.sinorus.tradelite.core.network.ShipmentCreateBody
 import com.sinorus.tradelite.core.network.StageCompleteBody
 import com.sinorus.tradelite.core.network.ShipmentDto
 import com.sinorus.tradelite.core.network.SyncBatchRequestDto
+import com.sinorus.tradelite.core.network.SyncCarrierBody
+import com.sinorus.tradelite.core.network.SyncCarrierResponseDto
 import com.sinorus.tradelite.core.network.SyncOpDto
 import com.sinorus.tradelite.core.network.TrackingEventCreateBody
 import com.sinorus.tradelite.core.network.TrackingEventDto
@@ -621,8 +623,15 @@ class TradeRepository @Inject constructor(
             val res = api.resolveBarcode(ScanResolveRequestDto(code = code, orderId = orderId))
             if (res.isSuccessful && res.body() != null) {
                 Result.success(res.body()!!)
-            } else if (res.code() == 403) {
-                Result.failure(IllegalStateException("HTTP 403: 仅供应商/物流/报关代理可执行扫码核验"))
+            } else if (res.code() in 400..499) {
+                val errBody = res.errorBody()?.string().orEmpty()
+                val detail = Regex("\"detail\"\\s*:\\s*\"([^\"]+)\"").find(errBody)?.groupValues?.getOrNull(1)
+                val fallback = if (res.code() == 403) {
+                    "HTTP 403: 仅供应商/物流/报关代理可执行扫码核验"
+                } else {
+                    "HTTP ${res.code()}: 未识别到有效的订单、运单、单证或条码格式"
+                }
+                Result.failure(IllegalStateException(detail ?: fallback))
             } else {
                 enqueueOffline("tracking_events", orderNumber, "create", "Barcode scan: $code")
                 Result.failure(IllegalStateException("HTTP ${res.code()} — 已写入离线同步队列"))

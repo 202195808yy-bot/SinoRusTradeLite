@@ -199,7 +199,7 @@ fun LoginScreen(
                             useOtpMode = false
                             viewModel.clearFeedback()
                         },
-                        label = { Text(stringResource(R.string.login_tab_password), style = MaterialTheme.typography.labelMedium) },
+                        label = { Text(stringResource(R.string.login_tab_password), style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
@@ -208,7 +208,7 @@ fun LoginScreen(
                             useOtpMode = true
                             viewModel.clearFeedback()
                         },
-                        label = { Text(stringResource(R.string.login_tab_otp), style = MaterialTheme.typography.labelMedium) },
+                        label = { Text(stringResource(R.string.login_tab_otp), style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -391,7 +391,7 @@ fun LoginScreen(
                                 showDemoAccounts = false
                                 viewModel.clearFeedback()
                             },
-                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                         )
                     }
                 }

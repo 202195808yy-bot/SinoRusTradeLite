@@ -208,8 +208,8 @@ fun SettingsAdminScreen(
                             },
                             label = {
                                 Column(Modifier.padding(vertical = 2.dp)) {
-                                    Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(comp, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                    Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                    Text(comp, style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         )
@@ -278,7 +278,7 @@ fun SettingsAdminScreen(
                                     viewModel.refreshAll()
                                 }
                             },
-                            label = { Text(label) }
+                            label = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                         )
                     }
                 }

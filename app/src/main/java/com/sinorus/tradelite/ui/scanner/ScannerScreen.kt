@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -131,7 +132,7 @@ fun ScannerScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -143,7 +144,9 @@ fun ScannerScreen(
                     text = stringResource(R.string.fm5_scanner_title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = TextMain
+                    color = TextMain,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (canScan && hasCameraPermission) {
@@ -281,6 +284,16 @@ fun ScannerScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    Text(
+                        text = when (lang) {
+                            "zh" -> "快捷演示码（点击自动识别）"
+                            "ru" -> "Быстрые тестовые коды (нажмите для проверки)"
+                            else -> "Quick demo codes (tap to resolve)"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -288,13 +301,24 @@ fun ScannerScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val firstOrderNo = state.orders.firstOrNull()?.number ?: "TR-2026-0402"
-                        val firstDocCode = state.documents.firstOrNull()?.let { "DOC:${it.id}" } ?: "DOC:1"
-                        val quickCodes = listOf(
-                            firstOrderNo to (if (lang == "zh") "订单 $firstOrderNo" else if (lang == "ru") "Заказ $firstOrderNo" else "Order $firstOrderNo"),
-                            "PL-2026-0917" to (if (lang == "zh") "运单 PL-2026-0917" else if (lang == "ru") "Партия PL-2026-0917" else "Batch PL-2026-0917"),
-                            firstDocCode to (if (lang == "zh") "单证 $firstDocCode" else if (lang == "ru") "Док. $firstDocCode" else "Doc $firstDocCode"),
-                            "4607012345678" to "EAN 4607012345678"
-                        )
+                        val firstShipment = state.shipments.firstOrNull()
+                        val firstShipmentNo = firstShipment?.number ?: "PL-2026-0917"
+                        val firstTrackingNo = firstShipment?.trackingNo?.takeIf { it.isNotBlank() }
+                        val firstDoc = state.documents.firstOrNull()
+                        val firstDocCode = firstDoc?.let { "DOC:${it.id}" } ?: "DOC:1"
+                        val firstDocName = when (lang) {
+                            "zh" -> firstDoc?.typeNameCn?.takeIf { it.isNotBlank() } ?: firstDocCode
+                            "ru" -> firstDoc?.typeNameRu?.takeIf { it.isNotBlank() } ?: firstDocCode
+                            else -> firstDoc?.typeCode?.takeIf { it.isNotBlank() } ?: firstDocCode
+                        }
+                        val quickCodes = buildList {
+                            add(firstOrderNo to (if (lang == "zh") "订单 $firstOrderNo" else if (lang == "ru") "Заказ $firstOrderNo" else "Order $firstOrderNo"))
+                            add(firstShipmentNo to (if (lang == "zh") "运单 $firstShipmentNo" else if (lang == "ru") "Партия $firstShipmentNo" else "Batch $firstShipmentNo"))
+                            if (firstTrackingNo != null) {
+                                add(firstTrackingNo to (if (lang == "zh") "物流单 $firstTrackingNo" else if (lang == "ru") "Трек $firstTrackingNo" else "Track $firstTrackingNo"))
+                            }
+                            add(firstDocCode to (if (lang == "zh") "单证 · $firstDocName" else if (lang == "ru") "Док. · $firstDocName" else "Doc · $firstDocName"))
+                        }
                         quickCodes.forEach { (sample, chipLabel) ->
                             FilterChip(
                                 selected = manualCode == sample,
@@ -302,7 +326,7 @@ fun ScannerScreen(
                                     manualCode = sample
                                     viewModel.resolveBarcode(sample, state.selectedDocOrderId)
                                 },
-                                label = { Text(chipLabel, fontFamily = FontFamily.Monospace) }
+                                label = { Text(chipLabel, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                             )
                         }
                     }
@@ -374,9 +398,9 @@ fun ScannerScreen(
                         )
                         Button(
                             onClick = {
-                                val route = when (res.targetRoute) {
-                                    "order_detail" -> Routes.ORDER_DETAIL
-                                    "tracking" -> Routes.TRACKING
+                                val route = when {
+                                    res.targetRoute == "order_detail" -> Routes.ORDER_DETAIL
+                                    res.targetRoute == "tracking" || res.matchedType.equals("batch_bound", ignoreCase = true) -> Routes.TRACKING
                                     else -> Routes.DOCUMENTS
                                 }
                                 onNavigate(route)

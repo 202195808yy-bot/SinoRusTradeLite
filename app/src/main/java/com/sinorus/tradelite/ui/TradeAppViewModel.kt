@@ -581,7 +581,13 @@ class TradeAppViewModel @Inject constructor(
                     onResolved(res)
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = err.message ?: tr("已存入离线队列", "Сохранено в офлайн-очередь", "Saved to offline queue")) }
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            lastScanResult = null,
+                            errorMessage = err.message ?: tr("未识别到有效的条码或二维码", "Код не распознан", "Unrecognized barcode or QR")
+                        )
+                    }
                 }
         }
     }

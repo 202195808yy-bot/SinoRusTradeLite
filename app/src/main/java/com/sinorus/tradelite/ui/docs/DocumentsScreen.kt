@@ -618,7 +618,7 @@ fun DocumentsScreen(
                             FilterChip(
                                 selected = listFilter == key,
                                 onClick = { listFilter = key },
-                                label = { Text(label) },
+                                label = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = BrandBlueSoft,
                                     selectedLabelColor = BrandBlue
@@ -970,7 +970,12 @@ fun DocumentsScreen(
                                             selected = isSel,
                                             onClick = { selectedDocTypeId = dt.id },
                                             label = {
-                                                Text(if (isVerifiedType) "$baseLabel ✓" else baseLabel)
+                                                Text(
+                                                    text = if (isVerifiedType) "$baseLabel ✓" else baseLabel,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = if (isVerifiedType) StatusGreenSoft else BrandBlueSoft,

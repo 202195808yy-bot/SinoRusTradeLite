@@ -254,7 +254,7 @@ fun CreateRequestScreen(
                                 selectedParentCat = "ALL"
                                 selectedSubCat = "ALL"
                             },
-                            label = { Text(stringResource(R.string.status_all), style = MaterialTheme.typography.labelSmall) }
+                            label = { Text(stringResource(R.string.status_all), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                         )
                         parentCategories.forEach { (code, name) ->
                             FilterChip(
@@ -263,7 +263,7 @@ fun CreateRequestScreen(
                                     selectedParentCat = code
                                     selectedSubCat = "ALL"
                                 },
-                                label = { Text(name, style = MaterialTheme.typography.labelSmall) }
+                                label = { Text(name, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                             )
                         }
                     }
@@ -276,13 +276,13 @@ fun CreateRequestScreen(
                             FilterChip(
                                 selected = selectedSubCat == "ALL",
                                 onClick = { selectedSubCat = "ALL" },
-                                label = { Text(stringResource(R.string.status_all), style = MaterialTheme.typography.labelSmall) }
+                                label = { Text(stringResource(R.string.status_all), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                             )
                             subCategories.forEach { (scode, sname) ->
                                 FilterChip(
                                     selected = selectedSubCat == scode,
                                     onClick = { selectedSubCat = scode },
-                                    label = { Text(sname, style = MaterialTheme.typography.labelSmall) }
+                                    label = { Text(sname, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                 )
                             }
                         }
@@ -415,7 +415,7 @@ fun CreateRequestScreen(
                 Text(stringResource(R.string.rfq_currency_label), style = MaterialTheme.typography.labelMedium, color = TextMuted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("CNY", "RUB", "USD").forEach { cur ->
-                        FilterChip(selected = currency == cur, onClick = { currency = cur }, label = { Text(cur, style = MaterialTheme.typography.labelSmall) })
+                        FilterChip(selected = currency == cur, onClick = { currency = cur }, label = { Text(cur, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false) })
                     }
                 }
                 Text(stringResource(R.string.rfq_incoterms_label), style = MaterialTheme.typography.labelMedium, color = TextMuted)

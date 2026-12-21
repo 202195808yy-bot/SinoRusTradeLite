@@ -69,6 +69,7 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
+import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardWhite
@@ -422,7 +423,7 @@ fun ScannerScreen(
                         .background(StatusRedSoft, RoundedCornerShape(10.dp))
                         .padding(12.dp)
                 ) {
-                    Text(text = err, style = MaterialTheme.typography.bodySmall, color = StatusRed)
+                    Text(text = pickBilingualMessage(lang, err), style = MaterialTheme.typography.bodySmall, color = StatusRed)
                 }
             }
         }

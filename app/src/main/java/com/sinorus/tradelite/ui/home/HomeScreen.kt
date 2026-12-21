@@ -22,9 +22,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -292,30 +295,107 @@ fun HomeScreen(
         }
 
         if (state.organizations.size > 1) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                state.organizations.forEach { org ->
-                    val orgTitle = pickByLang(currentLang, org.nameCn, org.nameRu, org.nameRu)
-                    val roleLabel = localizedRole(org.roleCode)
-                    FilterChip(
-                        selected = org.isActive,
-                        onClick = {
-                            if (!org.isActive) {
-                                viewModel.switchOrganization(org.companyId)
-                            }
-                        },
-                        label = {
+            var orgMenuExpanded by remember { mutableStateOf(false) }
+            val activeOrg = state.organizations.firstOrNull { it.isActive } ?: state.organizations.first()
+            val activeOrgTitle = pickByLang(currentLang, activeOrg.nameCn, activeOrg.nameRu, activeOrg.nameRu)
+            val activeRoleLabel = localizedRole(activeOrg.roleCode)
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = CardWhite,
+                    border = BorderStroke(1.dp, CardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "$orgTitle · $roleLabel",
+                                text = pickByLang(currentLang, "当前企业", "Текущая организация", "Active Organization"),
                                 style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted
+                            )
+                            Text(
+                                text = "$activeOrgTitle · $activeRoleLabel",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextMain,
                                 maxLines = 1,
-                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    )
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = BrandBlueSoft,
+                            modifier = Modifier.clickable { orgMenuExpanded = true }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = pickByLang(currentLang, "切换", "Сменить", "Switch"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = BrandBlue,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Icon(
+                                    Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = BrandBlue,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                DropdownMenu(
+                    expanded = orgMenuExpanded,
+                    onDismissRequest = { orgMenuExpanded = false }
+                ) {
+                    state.organizations.forEach { org ->
+                        val orgTitle = pickByLang(currentLang, org.nameCn, org.nameRu, org.nameRu)
+                        val roleLabel = localizedRole(org.roleCode)
+                        DropdownMenuItem(
+                            text = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f, fill = false)) {
+                                        Text(
+                                            text = orgTitle,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (org.isActive) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (org.isActive) BrandBlue else TextMain
+                                        )
+                                        Text(
+                                            text = roleLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextMuted
+                                        )
+                                    }
+                                    if (org.isActive) {
+                                        PillBadge(stringResource(R.string.org_current_badge), StatusGreenSoft, StatusGreen)
+                                    }
+                                }
+                            },
+                            onClick = {
+                                orgMenuExpanded = false
+                                if (!org.isActive) {
+                                    viewModel.switchOrganization(org.companyId)
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }

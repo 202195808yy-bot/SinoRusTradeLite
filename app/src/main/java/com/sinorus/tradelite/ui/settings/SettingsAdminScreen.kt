@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -227,15 +228,11 @@ fun SettingsAdminScreen(
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = if (org.isActive) BrandBlueSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    if (!org.isActive) viewModel.switchOrganization(org.companyId)
-                                }
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
@@ -244,6 +241,19 @@ fun SettingsAdminScreen(
                                 }
                                 if (org.isActive) {
                                     PillBadge(stringResource(R.string.org_current_badge), StatusGreenSoft, StatusGreen)
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { viewModel.switchOrganization(org.companyId) },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = pickByLang(currentLang, "切换", "Сменить", "Switch"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
                             }
                         }

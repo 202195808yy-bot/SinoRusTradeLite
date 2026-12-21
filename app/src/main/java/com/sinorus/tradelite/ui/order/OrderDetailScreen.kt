@@ -592,7 +592,12 @@ fun OrderDetailScreen(
                             }
                         }
                     }
-                    if (roleCode in setOf("supplier", "logistics", "admin")) {
+                    val isOrderClosed = activeOrder.status.uppercase() in setOf("DELIVERED", "SETTLED", "COMPLETED", "CANCELLED")
+                    if (roleCode in setOf("supplier", "logistics", "admin") && !isOrderClosed) {
+                        val canSubmitShipment = !state.isLoading &&
+                            shipQty.isNotBlank() &&
+                            shipDate.isNotBlank() &&
+                            shipVehicle.isNotBlank()
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(stringResource(R.string.shipment_form_title), color = BrandBlue, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
@@ -626,14 +631,15 @@ fun OrderDetailScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Button(
+                                    enabled = canSubmitShipment,
                                     onClick = {
                                         viewModel.createShipment(
                                             orderId = activeOrder.id,
-                                            vehicleNo = shipVehicle,
+                                            vehicleNo = shipVehicle.trim(),
                                             trackingNo = null,
-                                            departureDate = shipDate,
-                                            shippedQty = shipQty.ifBlank { "${formatQtyDisplay(activeOrder.requestQty).ifEmpty { "1" }} ${localizedUnit(currentLang, activeOrder.requestUnit)}" },
-                                            docRef = shipDocRef
+                                            departureDate = shipDate.trim(),
+                                            shippedQty = shipQty.trim(),
+                                            docRef = shipDocRef.trim()
                                         )
                                         shipQty = ""
                                     },

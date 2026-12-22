@@ -74,6 +74,7 @@ import com.sinorus.tradelite.core.designsystem.StatusRed
 import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
+import com.sinorus.tradelite.core.network.FxRatesDto
 import com.sinorus.tradelite.ui.TradeAppViewModel
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -88,37 +89,36 @@ private fun formatMoney(value: Double, decimals: Int = 2): String {
     return nf.format(value)
 }
 
-private fun formatApproxConversion(lang: String, amount: Double, currency: String): String? {
+private fun formatApproxConversion(lang: String, amount: Double, currency: String, fx: FxRatesDto): String? {
     val upper = currency.uppercase(Locale.US)
     val nfInt = NumberFormat.getIntegerInstance(Locale.US)
+    val cnyRub = fx.cnyToRub.takeIf { it > 0.0 } ?: 13.20
+    val usdCny = fx.usdToCny.takeIf { it > 0.0 } ?: 7.20
+    val usdRub = fx.usdToRub.takeIf { it > 0.0 } ?: 95.04
+    val rateStr = String.format(Locale.US, "%.2f", cnyRub)
+    val srcTag = if (fx.isLive) {
+        val label = if (fx.source.equals("CBR", ignoreCase = true)) {
+            pickByLang(lang, "实时·俄央行", "ЦБ РФ", "CBR live")
+        } else {
+            pickByLang(lang, "实时·${fx.source}", "${fx.source}", "${fx.source} live")
+        }
+        pickByLang(lang, "$label 1 CNY = $rateStr RUB", "$label 1 CNY = $rateStr ₽", "$label 1 CNY = $rateStr RUB")
+    } else {
+        pickByLang(lang, "参考汇率 1 CNY ≈ $rateStr RUB", "курс ~$rateStr ₽/CNY", "est. 1 CNY ≈ $rateStr RUB")
+    }
     return when (upper) {
         "CNY" -> {
-            val rub = nfInt.format((amount * 13.2).roundToLong())
-            pickByLang(
-                lang,
-                "≈ $rub RUB · 参考汇率 1 CNY ≈ 13.20 RUB",
-                "≈ $rub ₽ · курс ~13,20 ₽/CNY",
-                "≈ $rub RUB · ~13.20 RUB/CNY"
-            )
+            val rub = nfInt.format((amount * cnyRub).roundToLong())
+            pickByLang(lang, "≈ $rub RUB · $srcTag", "≈ $rub ₽ · $srcTag", "≈ $rub RUB · $srcTag")
         }
         "RUB" -> {
-            val cny = nfInt.format((amount / 13.2).roundToLong())
-            pickByLang(
-                lang,
-                "≈ ¥$cny CNY · 参考汇率 1 CNY ≈ 13.20 RUB",
-                "≈ ¥$cny CNY · курс ~13,20 ₽/CNY",
-                "≈ ¥$cny CNY · ~13.20 RUB/CNY"
-            )
+            val cny = nfInt.format((amount / cnyRub).roundToLong())
+            pickByLang(lang, "≈ ¥$cny CNY · $srcTag", "≈ ¥$cny CNY · $srcTag", "≈ ¥$cny CNY · $srcTag")
         }
         "USD" -> {
-            val cny = nfInt.format((amount * 7.2).roundToLong())
-            val rub = nfInt.format((amount * 95.0).roundToLong())
-            pickByLang(
-                lang,
-                "≈ ¥$cny / $rub RUB（参考汇率）",
-                "≈ ¥$cny / $rub ₽ (ориентир.)",
-                "≈ ¥$cny / $rub RUB (est.)"
-            )
+            val cny = nfInt.format((amount * usdCny).roundToLong())
+            val rub = nfInt.format((amount * usdRub).roundToLong())
+            pickByLang(lang, "≈ ¥$cny / $rub RUB · $srcTag", "≈ ¥$cny / $rub ₽ · $srcTag", "≈ ¥$cny / $rub RUB · $srcTag")
         }
         else -> null
     }
@@ -777,7 +777,7 @@ fun OfferCompareScreen(
                     val isSelected = !isSupplier && safeSelectedIndex == idx
                     val offerVal = offer.price.toDoubleOrNull()
                     val formattedPrice = if (offerVal != null) "${formatMoney(offerVal)} ${offer.currency}" else "${offer.price} ${offer.currency}"
-                    val approxText = offerVal?.let { formatApproxConversion(currentLang, it, offer.currency) }
+                    val approxText = offerVal?.let { formatApproxConversion(currentLang, it, offer.currency, state.fxRates) }
 
                     // Diff vs target price when currencies match
                     val diffPct = if (offerVal != null && targetPriceVal != null && targetPriceVal > 0.0 && offer.currency.equals(activeReq?.currency, ignoreCase = true)) {

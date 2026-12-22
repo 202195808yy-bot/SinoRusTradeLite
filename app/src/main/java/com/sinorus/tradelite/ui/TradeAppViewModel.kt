@@ -6,6 +6,7 @@ import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.data.TradeRepository
 import com.sinorus.tradelite.core.database.SyncLogEntity
 import com.sinorus.tradelite.core.network.DashboardSummaryDto
+import com.sinorus.tradelite.core.network.FxRatesDto
 import com.sinorus.tradelite.core.network.DocumentCompletenessDto
 import com.sinorus.tradelite.core.network.DocumentDto
 import com.sinorus.tradelite.core.network.DocumentTypeDto
@@ -58,7 +59,8 @@ data class TradeUiState(
     val payments: List<PaymentDto> = emptyList(),
     val threads: List<MessageThreadDto> = emptyList(),
     val organizations: List<OrganizationDto> = emptyList(),
-    val permissions: List<String> = emptyList()
+    val permissions: List<String> = emptyList(),
+    val fxRates: FxRatesDto = FxRatesDto()
 )
 
 @HiltViewModel
@@ -158,6 +160,7 @@ class TradeAppViewModel @Inject constructor(
             val payRes = repo.fetchPayments()
             val thrRes = repo.fetchThreads()
             val orgRes = repo.fetchOrganizations()
+            val fxRes = repo.fetchFxRates()
 
             val requests = reqRes.getOrDefault(_uiState.value.requests)
             val currentReqId = _uiState.value.activeRequestId
@@ -195,7 +198,8 @@ class TradeAppViewModel @Inject constructor(
                     payments = payRes.getOrDefault(it.payments),
                     threads = thrRes.getOrDefault(it.threads),
                     organizations = orgData?.organizations ?: it.organizations,
-                    permissions = orgData?.permissions ?: it.permissions
+                    permissions = orgData?.permissions ?: it.permissions,
+                    fxRates = fxRes.getOrDefault(it.fxRates)
                 )
             }
         }

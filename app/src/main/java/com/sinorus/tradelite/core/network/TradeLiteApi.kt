@@ -474,6 +474,16 @@ data class SyncBatchResponseDto(
     val results: List<SyncOpResultDto> = emptyList()
 )
 
+data class FxRatesDto(
+    val base: String = "CNY",
+    @SerializedName("cny_to_rub") val cnyToRub: Double = 13.20,
+    @SerializedName("usd_to_cny") val usdToCny: Double = 7.20,
+    @SerializedName("usd_to_rub") val usdToRub: Double = 95.04,
+    val source: String = "FALLBACK",
+    @SerializedName("is_live") val isLive: Boolean = false,
+    @SerializedName("updated_at") val updatedAt: String? = null
+)
+
 /**
  * Retrofit 3.0 REST API contract aligned 1:1 with sinorus_tradelite_web (Web + Android unified backend)
  * and the 153-page VlSU explanatory note (/api/v1/auth/login/, /api/v1/rfq/, /api/v1/offers/, /api/v1/orders/, /api/v1/documents/upload/, /api/v1/sync/batch/).
@@ -609,4 +619,7 @@ interface TradeLiteApi {
 
     @POST("api/v1/sync/batch/")
     suspend fun syncBatch(@Body batch: SyncBatchRequestDto): Response<SyncBatchResponseDto>
+
+    @GET("api/v1/fx/rates/")
+    suspend fun getFxRates(): Response<FxRatesDto>
 }

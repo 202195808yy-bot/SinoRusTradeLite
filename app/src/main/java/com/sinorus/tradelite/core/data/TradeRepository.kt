@@ -13,6 +13,7 @@ import com.sinorus.tradelite.core.database.SyncLogDao
 import com.sinorus.tradelite.core.database.SyncLogEntity
 import com.sinorus.tradelite.core.database.TradeDao
 import com.sinorus.tradelite.core.network.DashboardSummaryDto
+import com.sinorus.tradelite.core.network.FxRatesDto
 import com.sinorus.tradelite.core.network.DocumentCompletenessDto
 import com.sinorus.tradelite.core.network.DocumentCreateBody
 import com.sinorus.tradelite.core.network.DocumentDto
@@ -203,6 +204,12 @@ class TradeRepository @Inject constructor(
         val res = api.getDashboard()
         if (!res.isSuccessful) error("HTTP ${res.code()}")
         res.body() ?: DashboardSummaryDto()
+    }
+
+    suspend fun fetchFxRates(): Result<FxRatesDto> = runCatching {
+        val res = api.getFxRates()
+        if (!res.isSuccessful) error("HTTP ${res.code()}")
+        res.body() ?: FxRatesDto()
     }
 
     suspend fun fetchRequests(): Result<List<RequestDto>> = runCatching {

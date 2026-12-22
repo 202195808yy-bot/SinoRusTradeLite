@@ -20,6 +20,9 @@ import com.sinorus.tradelite.core.network.PaymentDto
 import com.sinorus.tradelite.core.network.ProductDto
 import com.sinorus.tradelite.core.network.RequestDto
 import com.sinorus.tradelite.core.network.ShipmentDto
+import com.sinorus.tradelite.core.network.TradeWebSocketClient
+import com.sinorus.tradelite.core.network.WsConnectionState
+import com.sinorus.tradelite.core.network.WsTradeEvent
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -65,11 +68,13 @@ data class TradeUiState(
 
 @HiltViewModel
 class TradeAppViewModel @Inject constructor(
-    private val repo: TradeRepository
+    private val repo: TradeRepository,
+    private val wsClient: TradeWebSocketClient
 ) : ViewModel() {
 
     val sessionFlow = repo.sessionFlow
     val baseUrlFlow = repo.baseUrlFlow
+    val wsStateFlow: StateFlow<WsConnectionState> = wsClient.state
     val syncQueueFlow: StateFlow<List<SyncLogEntity>> = repo.syncQueueFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -106,9 +111,33 @@ class TradeAppViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            repo.sessionFlow.collect { session ->
+                if (session != null) { wsClient.connect() } else { wsClient.disconnect() }
+            }
+        }
+        viewModelScope.launch {
+            wsClient.events.collect { event ->
+                when (event) {
+                    is WsTradeEvent.NewMessage -> {
+                        val threadsRes = repo.fetchThreads()
+                        if (threadsRes.isSuccess) {
+                            _uiState.update { it.copy(threads = threadsRes.getOrDefault(it.threads)) }
+                        }
+                    }
+                    is WsTradeEvent.Notification -> refreshAll()
+                    else -> Unit
+                }
+            }
+        }
         if (repo.sessionFlow.value != null) {
             refreshAll()
         }
+    }
+
+    override fun onCleared() {
+        wsClient.disconnect()
+        super.onCleared()
     }
 
     private fun tr(zh: String, ru: String, en: String): String = when (LocaleHelper.currentLang.value) {
@@ -136,10 +165,13 @@ class TradeAppViewModel @Inject constructor(
 
     fun setBaseUrl(url: String) {
         repo.setBaseUrl(url)
+        wsClient.disconnect()
+        if (repo.sessionFlow.value != null) wsClient.connect()
         refreshAll()
     }
 
     fun logout() {
+        wsClient.disconnect()
         repo.logout()
         _uiState.value = TradeUiState()
     }

@@ -182,7 +182,7 @@ fun SettingsAdminScreen(
             Triple("logistics_sergey@tradelite.local", pickByLang(currentLang, "物流 · Сергей", "Логист · Сергей", "Logistics · Sergey"), pickByLang(currentLang, "欧亚跨境物流", "ЕвразияТрансЛогистик", "EurasiaTransLogistics")),
             Triple("customs_elena@tradelite.local", pickByLang(currentLang, "报关代理 · Елена", "Брокер · Елена", "Customs · Elena"), pickByLang(currentLang, "欧亚跨境物流", "ЕвразияТрансЛогистик", "EurasiaTransLogistics")),
             Triple("finance_olga@tradelite.local", pickByLang(currentLang, "财务 · Ольга", "Финансы · Ольга", "Finance · Olga"), pickByLang(currentLang, "弗拉基米尔纺织", "Владимир Текстиль", "Vladimir Textile")),
-            Triple("finance_zhou@tradelite.local", pickByLang(currentLang, "财务 · 周敏", "Финансы · Чжоу Минь", "Finance · Zhou Min"), pickByLang(currentLang, "黑龙江纺织", "Хэйлунцзян Текстиль", "Heilongjiang Textile")),
+            Triple("finance_zhou@tradelite.local", pickByLang(currentLang, "财务 · 周敏", "Финансы · Чжоу Минь", "Finance · Zhou Min"), pickByLang(currentLang, "中方共享财务 · 可切企", "Финансы экспорта КНР", "CN Shared Finance")),
             Triple("admin_yao@tradelite.local", pickByLang(currentLang, "管理员 · 严耀", "Админ · Янь Яо", "Admin · Yan Yao"), pickByLang(currentLang, "平台运维中心", "Платформа TradeLite", "TradeLite Platform"))
         )
         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {

@@ -693,8 +693,17 @@ class TradeAppViewModel @Inject constructor(
         }
     }
 
-    fun submitPayment(paymentId: Long, orderNumber: String, bankRef: String) {
-        if (bankRef.isBlank()) {
+    fun submitPayment(
+        paymentId: Long,
+        orderNumber: String,
+        bankRef: String,
+        orderId: Long? = null,
+        receiptFileName: String? = null,
+        receiptBytes: ByteArray? = null,
+        receiptMimeType: String = "application/octet-stream"
+    ) {
+        val cleanRef = bankRef.trim()
+        if (cleanRef.isBlank()) {
             _uiState.update {
                 it.copy(errorMessage = tr("请先填写银行付款流水号（SWIFT / CIPS）", "Укажите банковский референс (SWIFT / CIPS)", "Please enter the bank reference (SWIFT / CIPS)"))
             }
@@ -702,13 +711,45 @@ class TradeAppViewModel @Inject constructor(
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            repo.submitPayment(paymentId, orderNumber, bankRef.trim())
+            repo.submitPayment(paymentId, orderNumber, cleanRef)
                 .onSuccess { updated ->
+                    var receiptUploaded = false
+                    if (orderId != null && !receiptFileName.isNullOrBlank() && receiptBytes != null && receiptBytes.isNotEmpty()) {
+                        val types = _uiState.value.documentTypes.ifEmpty { repo.fetchDocumentTypes().getOrDefault(emptyList()) }
+                        val preferredTypeId = types.firstOrNull {
+                            it.code.equals("PAYMENT_RECEIPT", ignoreCase = true) ||
+                                it.code.equals("INVOICE", ignoreCase = true) ||
+                                it.code.contains("INV", ignoreCase = true) ||
+                                it.code.contains("PAY", ignoreCase = true)
+                        }?.id ?: types.firstOrNull()?.id ?: 1L
+                        val uploadRes = repo.uploadDocumentRecord(
+                            orderId = orderId,
+                            orderNumber = orderNumber,
+                            typeId = preferredTypeId,
+                            fileName = receiptFileName,
+                            fileBytes = receiptBytes,
+                            mimeType = receiptMimeType,
+                            expiresAt = null
+                        )
+                        receiptUploaded = uploadRes.isSuccess
+                    }
                     _uiState.update { st ->
                         st.copy(
                             isLoading = false,
                             payments = st.payments.map { if (it.id == updated.id) updated else it },
-                            bannerMessage = tr("已提交付款凭证（$bankRef），已通知卖方财务查账核销", "Платёж отправлен ($bankRef), поставщик уведомлён", "Payment proof submitted ($bankRef); supplier notified")
+                            bannerMessage = if (receiptUploaded) {
+                                tr(
+                                    "已提交付款凭证（$cleanRef）并归档银行水单，已通知卖方财务核销",
+                                    "Платёж ($cleanRef) и квитанция отправлены, поставщик уведомлён",
+                                    "Payment proof ($cleanRef) & bank receipt uploaded; supplier notified"
+                                )
+                            } else {
+                                tr(
+                                    "已提交付款凭证（$cleanRef），已通知卖方财务查账核销",
+                                    "Платёж отправлен ($cleanRef), поставщик уведомлён",
+                                    "Payment proof submitted ($cleanRef); supplier notified"
+                                )
+                            }
                         )
                     }
                     refreshAll()

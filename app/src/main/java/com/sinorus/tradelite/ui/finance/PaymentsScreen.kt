@@ -1,5 +1,12 @@
 package com.sinorus.tradelite.ui.finance
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -19,15 +27,21 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,17 +57,60 @@ import com.sinorus.tradelite.core.designsystem.StatusGreen
 import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
+import com.sinorus.tradelite.core.network.PaymentDto
 import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.ui.TradeAppViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun PaymentsScreen(viewModel: TradeAppViewModel) {
     val state by viewModel.uiState.collectAsState()
     val session by viewModel.sessionFlow.collectAsState()
     val currentLang by LocaleHelper.currentLang.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val roleCode = session?.roleCode ?: ""
     val userCompanyId = session?.companyId
     var bankRef by remember { mutableStateOf("CIPS-20261216-90421") }
+
+    // Confirmation dialog & optional bank receipt upload state
+    var pendingSubmitPayment by remember { mutableStateOf<PaymentDto?>(null) }
+    var dialogBankRef by remember { mutableStateOf("") }
+    var receiptFileName by remember { mutableStateOf<String?>(null) }
+    var receiptBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var receiptMime by remember { mutableStateOf("application/octet-stream") }
+    var receiptPreview by remember { mutableStateOf<Bitmap?>(null) }
+
+    val receiptPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                var resolvedName = "bank_receipt_${System.currentTimeMillis()}.jpg"
+                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0 && cursor.moveToFirst()) {
+                        cursor.getString(idx)?.takeIf { it.isNotBlank() }?.let { resolvedName = it }
+                    }
+                }
+                val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val bmp = if (bytes != null && mime.startsWith("image/")) {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } else null
+                withContext(Dispatchers.Main) {
+                    if (bytes != null) {
+                        receiptFileName = resolvedName
+                        receiptBytes = bytes
+                        receiptMime = mime
+                        receiptPreview = bmp
+                    }
+                }
+            }
+        }
+    }
 
     val anyCanSubmit = state.payments.any { it.canSubmitPayment } || roleCode in setOf("buyer", "finance", "admin")
 
@@ -185,6 +242,17 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
                 value = bankRef,
                 onValueChange = { bankRef = it },
                 label = { Text(stringResource(R.string.pay_bank_ref_label)) },
+                supportingText = {
+                    Text(
+                        pickByLang(
+                            currentLang,
+                            "默认填入示例流水号，可直接修改为实际银行水单编号",
+                            "По умолчанию указан пример; замените на реальный референс банка",
+                            "Prefilled sample ref — edit to your actual bank transfer reference"
+                        ),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -419,11 +487,11 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
                             Button(
                                 enabled = !state.isLoading,
                                 onClick = {
-                                    viewModel.submitPayment(
-                                        pay.id,
-                                        pay.orderNumber ?: "#${pay.order}",
-                                        bankRef
-                                    )
+                                    dialogBankRef = pay.bankRef?.takeIf { it.isNotBlank() } ?: bankRef
+                                    receiptFileName = null
+                                    receiptBytes = null
+                                    receiptPreview = null
+                                    pendingSubmitPayment = pay
                                 }
                             ) {
                                 if (state.isLoading) {
@@ -495,5 +563,183 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
             }
         }
         Spacer(Modifier.height(12.dp))
+    }
+
+    pendingSubmitPayment?.let { targetPay ->
+        val targetBuyer = pickByLang(currentLang, targetPay.buyerCompanyCn.orEmpty(), targetPay.buyerCompanyRu.orEmpty(), targetPay.buyerCompanyRu.orEmpty())
+        val targetSupplier = pickByLang(currentLang, targetPay.supplierCompanyCn.orEmpty(), targetPay.supplierCompanyRu.orEmpty(), targetPay.supplierCompanyRu.orEmpty())
+        AlertDialog(
+            onDismissRequest = { pendingSubmitPayment = null },
+            title = {
+                Text(
+                    pickByLang(
+                        currentLang,
+                        "核对并提交付款凭证",
+                        "Проверка платёжного поручения",
+                        "Confirm Payment Proof"
+                    ),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = BrandBlueSoft,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = pickByLang(
+                                    currentLang,
+                                    "账单：${targetPay.number}（订单 ${targetPay.orderNumber ?: "#${targetPay.order}"}）",
+                                    "Счёт: ${targetPay.number} (Заказ ${targetPay.orderNumber ?: "#${targetPay.order}"})",
+                                    "Invoice: ${targetPay.number} (Order ${targetPay.orderNumber ?: "#${targetPay.order}" })"
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextMain,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = pickByLang(
+                                    currentLang,
+                                    "收款方：$targetSupplier",
+                                    "Получатель: $targetSupplier",
+                                    "Payee: $targetSupplier"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMain
+                            )
+                            if (targetBuyer.isNotBlank()) {
+                                Text(
+                                    text = pickByLang(
+                                        currentLang,
+                                        "付款方：$targetBuyer",
+                                        "Плательщик: $targetBuyer",
+                                        "Payer: $targetBuyer"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                            }
+                            Text(
+                                text = pickByLang(
+                                    currentLang,
+                                    "付款金额：${targetPay.amount} ${targetPay.currency}",
+                                    "Сумма оплаты: ${targetPay.amount} ${targetPay.currency}",
+                                    "Amount: ${targetPay.amount} ${targetPay.currency}"
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = BrandBlue
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = dialogBankRef,
+                        onValueChange = { dialogBankRef = it },
+                        label = {
+                            Text(
+                                pickByLang(
+                                    currentLang,
+                                    "银行流水号（可修改）",
+                                    "Банковский референс (SWIFT / CIPS)",
+                                    "Bank Reference (Editable)"
+                                )
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    // Optional bank transfer receipt screenshot / PDF upload
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = pickByLang(
+                                currentLang,
+                                "银行水单截图 / PDF（可选，自动归档至订单单证）",
+                                "Квитанция / платёжное поручение (опционально)",
+                                "Bank Receipt Screenshot / PDF (Optional)"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { receiptPicker.launch("*/*") },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    pickByLang(
+                                        currentLang,
+                                        if (receiptFileName == null) "上传银行水单截图" else "更换水单文件",
+                                        if (receiptFileName == null) "Прикрепить квитанцию" else "Заменить файл",
+                                        if (receiptFileName == null) "Attach Receipt" else "Replace File"
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                            if (receiptFileName != null) {
+                                TextButton(onClick = {
+                                    receiptFileName = null
+                                    receiptBytes = null
+                                    receiptPreview = null
+                                }) {
+                                    Text(pickByLang(currentLang, "移除", "Убрать", "Clear"))
+                                }
+                            }
+                        }
+                        receiptFileName?.let { fname ->
+                            Text(
+                                text = "✓ $fname (${(receiptBytes?.size ?: 0) / 1024} KB)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StatusGreen
+                            )
+                        }
+                        receiptPreview?.let { bmp ->
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = receiptFileName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(120.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = dialogBankRef.isNotBlank() && !state.isLoading,
+                    onClick = {
+                        val cleanRef = dialogBankRef.trim()
+                        bankRef = cleanRef
+                        viewModel.submitPayment(
+                            paymentId = targetPay.id,
+                            orderNumber = targetPay.orderNumber ?: "#${targetPay.order}",
+                            bankRef = cleanRef,
+                            orderId = targetPay.order,
+                            receiptFileName = receiptFileName?.let { "bank_receipt_${targetPay.number}_$it" },
+                            receiptBytes = receiptBytes,
+                            receiptMimeType = receiptMime
+                        )
+                        pendingSubmitPayment = null
+                    }
+                ) {
+                    Text(pickByLang(currentLang, "确认提交", "Подтвердить", "Confirm Submit"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSubmitPayment = null }) {
+                    Text(pickByLang(currentLang, "取消", "Отмена", "Cancel"))
+                }
+            }
+        )
     }
 }

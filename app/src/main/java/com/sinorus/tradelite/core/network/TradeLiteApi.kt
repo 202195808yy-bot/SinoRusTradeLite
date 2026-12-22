@@ -407,13 +407,22 @@ data class PaymentDto(
     val id: Long,
     val order: Long,
     @SerializedName("order_number") val orderNumber: String? = null,
+    @SerializedName("buyer_company_id") val buyerCompanyId: Long? = null,
+    @SerializedName("supplier_company_id") val supplierCompanyId: Long? = null,
+    @SerializedName("buyer_company_ru") val buyerCompanyRu: String? = null,
+    @SerializedName("buyer_company_cn") val buyerCompanyCn: String? = null,
+    @SerializedName("supplier_company_ru") val supplierCompanyRu: String? = null,
+    @SerializedName("supplier_company_cn") val supplierCompanyCn: String? = null,
     val number: String,
     val amount: String,
     val currency: String,
     val method: String,
     val status: String,
     @SerializedName("bank_ref") val bankRef: String? = null,
-    @SerializedName("paid_at") val paidAt: String? = null
+    @SerializedName("paid_at") val paidAt: String? = null,
+    @SerializedName("confirmed_by_name") val confirmedByName: String? = null,
+    @SerializedName("can_submit_payment") val canSubmitPayment: Boolean = false,
+    @SerializedName("can_confirm_receipt") val canConfirmReceipt: Boolean = false
 )
 
 data class PaymentConfirmBody(
@@ -605,10 +614,21 @@ interface TradeLiteApi {
     @GET("api/v1/payments/")
     suspend fun listPayments(@Query("order") orderId: Long? = null): Response<PaginatedResponse<PaymentDto>>
 
+    @POST("api/v1/payments/{id}/submit-payment/")
+    suspend fun submitPayment(
+        @Path("id") paymentId: Long,
+        @Body body: PaymentConfirmBody
+    ): Response<PaymentDto>
+
     @POST("api/v1/payments/{id}/confirm/")
     suspend fun confirmPayment(
         @Path("id") paymentId: Long,
         @Body body: PaymentConfirmBody
+    ): Response<PaymentDto>
+
+    @POST("api/v1/payments/{id}/dispute/")
+    suspend fun disputePayment(
+        @Path("id") paymentId: Long
     ): Response<PaymentDto>
 
     @GET("api/v1/threads/")

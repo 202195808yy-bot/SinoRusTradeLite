@@ -647,6 +647,32 @@ class TradeAppViewModel @Inject constructor(
         }
     }
 
+    fun submitPayment(paymentId: Long, orderNumber: String, bankRef: String) {
+        if (bankRef.isBlank()) {
+            _uiState.update {
+                it.copy(errorMessage = tr("请先填写银行付款流水号（SWIFT / CIPS）", "Укажите банковский референс (SWIFT / CIPS)", "Please enter the bank reference (SWIFT / CIPS)"))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.submitPayment(paymentId, orderNumber, bankRef.trim())
+                .onSuccess { updated ->
+                    _uiState.update { st ->
+                        st.copy(
+                            isLoading = false,
+                            payments = st.payments.map { if (it.id == updated.id) updated else it },
+                            bannerMessage = tr("已提交付款凭证（$bankRef），已通知卖方财务查账核销", "Платёж отправлен ($bankRef), поставщик уведомлён", "Payment proof submitted ($bankRef); supplier notified")
+                        )
+                    }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message ?: tr("提交失败", "Ошибка отправки", "Submit failed")) }
+                }
+        }
+    }
+
     fun confirmPayment(paymentId: Long, orderNumber: String, bankRef: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
@@ -656,13 +682,33 @@ class TradeAppViewModel @Inject constructor(
                         st.copy(
                             isLoading = false,
                             payments = st.payments.map { if (it.id == updated.id) updated else it },
-                            bannerMessage = tr("收款已确认（$bankRef）", "Платёж подтверждён ($bankRef)", "Payment confirmed ($bankRef)")
+                            bannerMessage = tr("已确认收款核销（${updated.bankRef ?: bankRef}）", "Поступление подтверждено (${updated.bankRef ?: bankRef})", "Receipt confirmed (${updated.bankRef ?: bankRef})")
                         )
                     }
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = tr("收款确认失败，已加入离线队列：${err.message}", "Ошибка подтверждения (в офлайн-очереди): ${err.message}", "Confirmation queued offline: ${err.message}")) }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message ?: tr("收款确认失败", "Ошибка подтверждения", "Confirmation failed")) }
+                }
+        }
+    }
+
+    fun disputePayment(paymentId: Long) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.disputePayment(paymentId)
+                .onSuccess { updated ->
+                    _uiState.update { st ->
+                        st.copy(
+                            isLoading = false,
+                            payments = st.payments.map { if (it.id == updated.id) updated else it },
+                            bannerMessage = tr("已标记为未到账争议，请买方核对水单", "Отмечено как спор по оплате", "Marked as payment dispute")
+                        )
+                    }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message ?: tr("操作失败", "Ошибка", "Action failed")) }
                 }
         }
     }

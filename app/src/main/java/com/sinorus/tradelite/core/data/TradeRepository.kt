@@ -723,19 +723,59 @@ class TradeRepository @Inject constructor(
         res.body()?.results.orEmpty()
     }
 
+    suspend fun submitPayment(paymentId: Long, orderNumber: String, bankRef: String): Result<PaymentDto> {
+        return try {
+            val res = api.submitPayment(paymentId, PaymentConfirmBody(bankRef))
+            if (res.isSuccessful && res.body() != null) {
+                Result.success(res.body()!!)
+            } else {
+                val errBody = res.errorBody()?.string().orEmpty()
+                if (res.code() in 400..499) {
+                    Result.failure(IllegalStateException(extractErrorDetail(errBody, "HTTP ${res.code()}")))
+                } else {
+                    enqueueOffline("payments", orderNumber, "update", "Submit payment #$paymentId ($bankRef)")
+                    Result.failure(IllegalStateException("HTTP ${res.code()} — queued offline"))
+                }
+            }
+        } catch (e: Exception) {
+            enqueueOffline("payments", orderNumber, "update", "Submit payment #$paymentId ($bankRef)")
+            Result.failure(e)
+        }
+    }
+
     suspend fun confirmPayment(paymentId: Long, orderNumber: String, bankRef: String): Result<PaymentDto> {
         return try {
             val res = api.confirmPayment(paymentId, PaymentConfirmBody(bankRef))
             if (res.isSuccessful && res.body() != null) {
                 Result.success(res.body()!!)
             } else {
-                enqueueOffline("payments", orderNumber, "update", "Confirm payment #$paymentId ($bankRef)")
-                Result.failure(IllegalStateException("HTTP ${res.code()} — queued offline"))
+                val errBody = res.errorBody()?.string().orEmpty()
+                if (res.code() in 400..499) {
+                    Result.failure(IllegalStateException(extractErrorDetail(errBody, "HTTP ${res.code()}")))
+                } else {
+                    enqueueOffline("payments", orderNumber, "update", "Confirm payment #$paymentId ($bankRef)")
+                    Result.failure(IllegalStateException("HTTP ${res.code()} — queued offline"))
+                }
             }
         } catch (e: Exception) {
             enqueueOffline("payments", orderNumber, "update", "Confirm payment #$paymentId ($bankRef)")
             Result.failure(e)
         }
+    }
+
+    suspend fun disputePayment(paymentId: Long): Result<PaymentDto> = runCatching {
+        val res = api.disputePayment(paymentId)
+        if (!res.isSuccessful || res.body() == null) {
+            error(extractErrorDetail(res.errorBody()?.string().orEmpty(), "HTTP ${res.code()}"))
+        }
+        res.body()!!
+    }
+
+    private fun extractErrorDetail(raw: String, fallback: String): String {
+        if (raw.isBlank()) return fallback
+        return runCatching {
+            org.json.JSONObject(raw).optString("detail").ifBlank { fallback }
+        }.getOrDefault(fallback)
     }
 
     suspend fun fetchThreads(orderId: Long? = null): Result<List<MessageThreadDto>> = runCatching {

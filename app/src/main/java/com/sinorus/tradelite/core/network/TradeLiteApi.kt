@@ -237,6 +237,7 @@ data class OrderDto(
     val number: String,
     val request: Long,
     val offer: Long,
+    val incoterms: String? = null,
     @SerializedName("supplier_company_ru") val supplierCompanyRu: String? = null,
     @SerializedName("supplier_company_cn") val supplierCompanyCn: String? = null,
     @SerializedName("buyer_company_ru") val buyerCompanyRu: String? = null,
@@ -260,7 +261,12 @@ data class ShipmentCreateBody(
     @SerializedName("tracking_no") val trackingNo: String? = null,
     @SerializedName("departure_at") val departureAt: String? = null,
     @SerializedName("shipped_qty") val shippedQty: String = "",
-    @SerializedName("doc_ref") val docRef: String = ""
+    @SerializedName("doc_ref") val docRef: String = "",
+    @SerializedName("transport_mode") val transportMode: String = "truck",
+    @SerializedName("freight_cost") val freightCost: String = "",
+    @SerializedName("freight_currency") val freightCurrency: String = "CNY",
+    @SerializedName("freight_payer") val freightPayer: String = "supplier",
+    @SerializedName("create_freight_invoice") val createFreightInvoice: Boolean = false
 )
 
 data class IncidentDto(
@@ -307,6 +313,17 @@ data class ShipmentDto(
     @SerializedName("vehicle_no") val vehicleNo: String? = null,
     @SerializedName("tracking_no") val trackingNo: String? = null,
     val status: String,
+    @SerializedName("batch_index") val batchIndex: Int = 1,
+    @SerializedName("total_batches") val totalBatches: Int = 1,
+    @SerializedName("shipped_qty") val shippedQty: String = "",
+    @SerializedName("doc_ref") val docRef: String = "",
+    @SerializedName("transport_mode") val transportMode: String = "truck",
+    @SerializedName("freight_cost") val freightCost: String = "",
+    @SerializedName("freight_currency") val freightCurrency: String = "CNY",
+    @SerializedName("freight_payer") val freightPayer: String = "supplier",
+    @SerializedName("dispatch_role") val dispatchRole: String = "",
+    @SerializedName("latest_location") val latestLocation: String = "",
+    @SerializedName("latest_status_code") val latestStatusCode: String = "",
     val events: List<TrackingEventDto> = emptyList()
 )
 

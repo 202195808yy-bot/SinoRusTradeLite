@@ -190,11 +190,18 @@ fun TrackingScreen(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                orderShipments.forEach { item ->
+                orderShipments.sortedBy { it.batchIndex }.forEach { item ->
                     FilterChip(
                         selected = item.id == shipment?.id,
                         onClick = { selectedShipmentId = item.id },
-                        label = { Text(item.number, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                        label = {
+                            Text(
+                                "#${item.batchIndex} ${item.number}",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = BrandBlueSoft,
                             selectedLabelColor = BrandBlue
@@ -220,11 +227,19 @@ fun TrackingScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val batchLabel = when (lang) {
+                            "ru" -> "Партия #${s.batchIndex}/${s.totalBatches}"
+                            "en" -> "Batch #${s.batchIndex}/${s.totalBatches}"
+                            else -> "批次 #${s.batchIndex}/${s.totalBatches}"
+                        }
                         Text(
-                            text = "${s.number} · ${s.orderNumber ?: "#${s.order}"}",
+                            text = "$batchLabel · ${s.number} · ${s.orderNumber ?: "#${s.order}"}",
                             fontWeight = FontWeight.Bold,
                             color = TextMain,
-                            style = MaterialTheme.typography.titleSmall
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (!canUpdateTracking) {
                             PillBadge(
@@ -233,6 +248,43 @@ fun TrackingScreen(
                                 fg = BrandBlue
                             )
                         }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val modeText = when (s.transportMode.lowercase()) {
+                            "rail" -> if (lang == "zh") "🚂 中俄铁路" else if (lang == "ru") "🚂 Ж/Д" else "🚂 Rail"
+                            "sea" -> if (lang == "zh") "🚢 海运" else if (lang == "ru") "🚢 Море" else "🚢 Sea"
+                            "air" -> if (lang == "zh") "✈️ 空运" else if (lang == "ru") "✈️ Авиа" else "✈️ Air"
+                            else -> if (lang == "zh") "🚛 公路汽运" else if (lang == "ru") "🚛 Авто" else "🚛 Truck"
+                        }
+                        PillBadge(modeText, BrandBlueSoft, BrandBlue)
+                        if (s.freightCost.isNotBlank() && roleCode in setOf("buyer", "supplier", "finance", "admin")) {
+                            val payerText = if (s.freightPayer == "buyer") {
+                                if (lang == "zh") "买方付" else if (lang == "ru") "Покупатель" else "Buyer"
+                            } else {
+                                if (lang == "zh") "卖方付" else if (lang == "ru") "Поставщик" else "Supplier"
+                            }
+                            PillBadge("${s.freightCost} ${s.freightCurrency} · $payerText", StatusAmberSoft, StatusAmber)
+                        }
+                    }
+                    if (s.shippedQty.isNotBlank() || s.docRef.isNotBlank()) {
+                        val batchMeta = buildList {
+                            if (s.shippedQty.isNotBlank()) {
+                                add(if (lang == "zh") "实发：${s.shippedQty}" else if (lang == "ru") "Кол-во: ${s.shippedQty}" else "Qty: ${s.shippedQty}")
+                            }
+                            if (s.docRef.isNotBlank()) {
+                                add(if (lang == "zh") "单证/箱唛：${s.docRef}" else if (lang == "ru") "Док: ${s.docRef}" else "Doc: ${s.docRef}")
+                            }
+                        }
+                        Text(
+                            text = batchMeta.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = BrandBlue
+                        )
                     }
                     Text(
                         text = stringResource(R.string.track_vehicle_label, s.vehicleNo ?: "—", s.trackingNo ?: "—"),

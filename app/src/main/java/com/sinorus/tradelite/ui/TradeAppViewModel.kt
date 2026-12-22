@@ -437,14 +437,45 @@ class TradeAppViewModel @Inject constructor(
         trackingNo: String?,
         departureDate: String?,
         shippedQty: String,
-        docRef: String
+        docRef: String,
+        transportMode: String = "truck",
+        freightCost: String = "",
+        freightCurrency: String = "CNY",
+        freightPayer: String = "supplier",
+        createFreightInvoice: Boolean = false,
+        onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            repo.createShipment(orderId, vehicleNo, trackingNo, departureDate, shippedQty, docRef)
+            repo.createShipment(
+                orderId = orderId,
+                vehicleNo = vehicleNo,
+                trackingNo = trackingNo,
+                departureDate = departureDate,
+                shippedQty = shippedQty,
+                docRef = docRef,
+                transportMode = transportMode,
+                freightCost = freightCost,
+                freightCurrency = freightCurrency,
+                freightPayer = freightPayer,
+                createFreightInvoice = createFreightInvoice
+            )
                 .onSuccess { shp ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("批次 ${shp.number} 已发货", "Партия ${shp.number} отгружена", "Shipment ${shp.number} dispatched")) }
+                    val invoiceHint = if (createFreightInvoice && shp.freightCost.isNotBlank()) {
+                        tr("（已同步生成运费单）", " (счёт за фрахт создан)", " (freight invoice created)")
+                    } else ""
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            bannerMessage = tr(
+                                "第 ${shp.batchIndex} 批 (${shp.number}) 已发运$invoiceHint，可返回阶段页标记完成",
+                                "Партия #${shp.batchIndex} (${shp.number}) отгружена$invoiceHint",
+                                "Batch #${shp.batchIndex} (${shp.number}) dispatched$invoiceHint"
+                            )
+                        )
+                    }
                     refreshAll()
+                    onSuccess?.invoke()
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }

@@ -1,5 +1,6 @@
 package com.sinorus.tradelite.ui.order
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,11 +91,23 @@ private val STAGE_ALLOWED_ROLES = mapOf(
 private fun stageOwnerLabel(stageCode: String, lang: String): String = when (stageCode.uppercase()) {
     "RFQ_CONFIRMED" -> pickByLang(lang, "采购商 / 供应商", "Покупатель / Поставщик", "Buyer / Supplier")
     "PRODUCTION", "PACKAGING" -> pickByLang(lang, "供应商", "Поставщик", "Supplier")
-    "DISPATCHED" -> pickByLang(lang, "供应商 / 物流商", "Поставщик / Логист", "Supplier / Logistics")
+    "DISPATCHED" -> pickByLang(lang, "供应商(出厂交货) / 物流商(跨境提货)", "Поставщик (выдача) / Логист (забор)", "Supplier (Handoff) / Logistics (Pickup)")
     "CUSTOMS" -> pickByLang(lang, "报关代理", "Таможенный брокер", "Customs Broker")
-    "DELIVERED" -> pickByLang(lang, "采购商 / 物流商", "Покупатель / Логист", "Buyer / Logistics")
+    "DELIVERED" -> pickByLang(lang, "采购商(验货签收) / 物流商(俄仓交付)", "Покупатель (приёмка) / Логист (доставка)", "Buyer (Receive) / Logistics (Deliver)")
     "SETTLED" -> pickByLang(lang, "采购商 / 财务", "Покупатель / Финансы", "Buyer / Finance")
     else -> pickByLang(lang, "相关方", "Ответственный", "Assignee")
+}
+
+private fun localizedTransportMode(mode: String, lang: String): String = when (mode.lowercase()) {
+    "rail" -> pickByLang(lang, "🚂 中俄铁路", "🚂 Ж/Д", "🚂 Rail")
+    "sea" -> pickByLang(lang, "🚢 海运", "🚢 Море", "🚢 Sea")
+    "air" -> pickByLang(lang, "✈️ 空运", "✈️ Авиа", "✈️ Air")
+    else -> pickByLang(lang, "🚛 公路汽运", "🚛 Авто", "🚛 Truck")
+}
+
+private fun localizedFreightPayer(payer: String, lang: String): String = when (payer.lowercase()) {
+    "buyer" -> pickByLang(lang, "买方承担", "Оплата покупателем", "Buyer pays")
+    else -> pickByLang(lang, "卖方承担", "Оплата поставщиком", "Supplier pays")
 }
 
 @Composable
@@ -112,7 +126,14 @@ fun OrderDetailScreen(
         ?: state.orders.firstOrNull()
 
     // FR-017: 5-Tab Detail Workspace (Stages, Shipments, Docs, Incidents, Chat)
-    var activeTab by remember { mutableIntStateOf(0) }
+    var activeTab by rememberSaveable { mutableIntStateOf(0) }
+    var cameFromStageShortcut by rememberSaveable { mutableStateOf(false) }
+
+    // Intercept system back when user jumped from Stage 4 shortcut into Shipments tab
+    BackHandler(enabled = activeTab == 1 && cameFromStageShortcut) {
+        activeTab = 0
+        cameFromStageShortcut = false
+    }
 
     // FR-018: Stage completion dialog state (date + note + photo proof URL)
     var pendingStageCode by remember { mutableStateOf<String?>(null) }
@@ -121,11 +142,19 @@ fun OrderDetailScreen(
     var stageNote by remember { mutableStateOf("") }
     var stagePhoto by remember { mutableStateOf("") }
 
-    // FR-019: Batch dispatch form fields
+    // FR-019: Batch dispatch form fields (transport mode + freight cost & Incoterms payer)
+    val orderIncoterms = (activeOrder?.incoterms ?: "CIF").uppercase()
+    val defaultFreightPayer = if (orderIncoterms in setOf("EXW", "FCA", "FOB")) "buyer" else "supplier"
     var shipQty by remember { mutableStateOf("") }
     var shipDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var shipMode by remember { mutableStateOf("truck") }
     var shipVehicle by remember { mutableStateOf("TRK-8821-CN") }
+    var shipTrackingNo by remember { mutableStateOf("") }
     var shipDocRef by remember { mutableStateOf("CMR-2026-0917") }
+    var shipFreightCost by remember { mutableStateOf("") }
+    var shipFreightCurrency by remember { mutableStateOf(activeOrder?.currency?.takeIf { it in setOf("CNY", "RUB") } ?: "CNY") }
+    var shipFreightPayer by remember(activeOrder?.id, defaultFreightPayer) { mutableStateOf(defaultFreightPayer) }
+    var shipCreateFreightInvoice by remember { mutableStateOf(false) }
 
     // FR-020: Incident reporting form fields
     var incType by remember { mutableStateOf("delay") }
@@ -201,7 +230,14 @@ fun OrderDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = {
+                if (activeTab == 1 && cameFromStageShortcut) {
+                    activeTab = 0
+                    cameFromStageShortcut = false
+                } else {
+                    onBack()
+                }
+            }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = TextMain)
             }
             Text(
@@ -398,7 +434,10 @@ fun OrderDetailScreen(
             tabTitles.forEachIndexed { idx, title ->
                 Tab(
                     selected = activeTab == idx,
-                    onClick = { activeTab = idx },
+                    onClick = {
+                        activeTab = idx
+                        if (idx == 0) cameFromStageShortcut = false
+                    },
                     text = { Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 )
             }
@@ -489,7 +528,10 @@ fun OrderDetailScreen(
                                     PillBadge(localizedStatus(st.status), StatusGreenSoft, StatusGreen)
                                 } else if (canComplete && needsShipment) {
                                     Surface(
-                                        onClick = { activeTab = 1 },
+                                        onClick = {
+                                            cameFromStageShortcut = true
+                                            activeTab = 1
+                                        },
                                         shape = RoundedCornerShape(999.dp),
                                         color = BrandBlueSoft
                                     ) {
@@ -566,6 +608,82 @@ fun OrderDetailScreen(
                 }
                 1 -> {
                     // Tab 1: Batch Shipments (FR-019 / UC-06)
+                    if (cameFromStageShortcut) {
+                        Surface(
+                            onClick = {
+                                activeTab = 0
+                                cameFromStageShortcut = false
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = BrandBlueSoft,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = pickByLang(
+                                        currentLang,
+                                        "← 返回「阶段」页（录完批次后将自动返回）",
+                                        "← Вернуться к этапам (автовозврат после сохранения)",
+                                        "← Back to Stages (auto-returns after dispatch)"
+                                    ),
+                                    color = BrandBlue,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    // Role handoff & Russian arrival batch identification guide
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = PageBg,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = pickByLang(
+                                currentLang,
+                                "跨境接力说明：中国供应商登记工厂出货交接，跨境物流商承运并绑定国际运单。每批生成唯一编号（批次 #1/#2 + SHP 码 + 箱唛/CMR），俄方清关与仓库扫码即可精准区分批次。",
+                                "Эстафета доставки: поставщик фиксирует выдачу с фабрики, логист оформляет международный рейс. Каждая партия имеет номер (#1/#2 + код SHP + CMR) для точной идентификации на складе в РФ.",
+                                "Cross-border handoff: supplier logs factory handoff, carrier binds international waybill. Each batch carries a unique #1/#2 + SHP barcode + CMR mark for Russian warehouse identification."
+                            ),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
+
+                    if (canCommercial && orderShipments.any { it.freightCost.isNotBlank() }) {
+                        val totalsByCur = orderShipments
+                            .mapNotNull { s -> s.freightCost.toDoubleOrNull()?.let { s.freightCurrency to it } }
+                            .groupBy({ it.first }, { it.second })
+                            .map { (cur, vals) -> "${formatOrderAmount(vals.sum().toString(), cur)}" }
+                        if (totalsByCur.isNotEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = StatusAmberSoft,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = pickByLang(
+                                        currentLang,
+                                        "本单累计运费（$orderIncoterms）：${totalsByCur.joinToString(" + ")}",
+                                        "Итого фрахт ($orderIncoterms): ${totalsByCur.joinToString(" + ")}",
+                                        "Total Freight ($orderIncoterms): ${totalsByCur.joinToString(" + ")}"
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = StatusAmber
+                                )
+                            }
+                        }
+                    }
+
                     if (orderShipments.isEmpty()) {
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -576,18 +694,83 @@ fun OrderDetailScreen(
                             )
                         }
                     } else {
-                        orderShipments.forEach { shp ->
+                        val sortedShipments = orderShipments.sortedBy { it.batchIndex }
+                        sortedShipments.forEach { shp ->
                             val carrier = localizeOrderCarrier(shp.carrierNameRu, currentLang)
+                            val batchTag = pickByLang(
+                                currentLang,
+                                "批次 #${shp.batchIndex}/${shp.totalBatches.coerceAtLeast(sortedShipments.size)}",
+                                "Партия #${shp.batchIndex}/${shp.totalBatches.coerceAtLeast(sortedShipments.size)}",
+                                "Batch #${shp.batchIndex}/${shp.totalBatches.coerceAtLeast(sortedShipments.size)}"
+                            )
+                            val modeLabel = localizedTransportMode(shp.transportMode, currentLang)
                             CleanWhiteCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = { onNavigate(Routes.TRACKING) }
                             ) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text(shp.number, fontWeight = FontWeight.Bold, color = BrandBlue)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            PillBadge(batchTag, BrandBlueSoft, BrandBlue)
+                                            Text(shp.number, fontWeight = FontWeight.Bold, color = BrandBlue)
+                                        }
                                         PillBadge(localizedStatus(shp.status), StatusGreenSoft, StatusGreen)
                                     }
-                                    Text("$carrier · ${shp.vehicleNo ?: "—"} · ${shp.trackingNo ?: "—"}", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        PillBadge(modeLabel, PageBg, TextMain)
+                                        if (canCommercial && shp.freightCost.isNotBlank()) {
+                                            PillBadge(
+                                                "${formatOrderAmount(shp.freightCost, shp.freightCurrency)} · ${localizedFreightPayer(shp.freightPayer, currentLang)}",
+                                                StatusAmberSoft,
+                                                StatusAmber
+                                            )
+                                        }
+                                    }
+                                    val qtyAndDoc = buildList {
+                                        if (shp.shippedQty.isNotBlank()) {
+                                            add(pickByLang(currentLang, "实发：${shp.shippedQty}", "Кол-во: ${shp.shippedQty}", "Qty: ${shp.shippedQty}"))
+                                        }
+                                        if (shp.docRef.isNotBlank()) {
+                                            add(pickByLang(currentLang, "单证/箱唛：${shp.docRef}", "Док/Маркировка: ${shp.docRef}", "Doc/Mark: ${shp.docRef}"))
+                                        }
+                                    }
+                                    if (qtyAndDoc.isNotEmpty()) {
+                                        Text(
+                                            text = qtyAndDoc.joinToString(" · "),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = TextMain
+                                        )
+                                    }
+                                    Text(
+                                        text = "$carrier · ${pickByLang(currentLang, "载具/柜号", "ТС/Конт.", "Vehicle")}: ${shp.vehicleNo ?: "—"} · ${pickByLang(currentLang, "运单", "Трек", "Track")}: ${shp.trackingNo ?: "—"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMuted
+                                    )
+                                    if (shp.latestLocation.isNotBlank()) {
+                                        Text(
+                                            text = pickByLang(currentLang, "最新节点：${shp.latestLocation}", "Последний статус: ${shp.latestLocation}", "Latest: ${shp.latestLocation}"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = StatusGreen
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        AssistChip(
+                                            onClick = { onNavigate(Routes.TRACKING) },
+                                            leadingIcon = { Icon(Icons.Outlined.LocalShipping, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                                            label = { Text(pickByLang(currentLang, "查物流轨迹", "Трекинг", "Track"), style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                        if (roleCode in setOf("supplier", "logistics", "customs")) {
+                                            AssistChip(
+                                                onClick = { onNavigate(Routes.SCANNER) },
+                                                leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                                                label = { Text(pickByLang(currentLang, "俄仓/口岸扫码核验", "Скан партии", "Scan Batch"), style = MaterialTheme.typography.labelSmall) }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -598,9 +781,90 @@ fun OrderDetailScreen(
                             shipQty.isNotBlank() &&
                             shipDate.isNotBlank() &&
                             shipVehicle.isNotBlank()
+                        val nextBatchNo = orderShipments.size + 1
+                        val modeOptions = listOf(
+                            "truck" to pickByLang(currentLang, "🚛 汽运 (CMR)", "🚛 Авто (CMR)", "🚛 Truck (CMR)"),
+                            "rail" to pickByLang(currentLang, "🚂 铁路 (SMGS)", "🚂 Ж/Д (SMGS)", "🚂 Rail (SMGS)"),
+                            "sea" to pickByLang(currentLang, "🚢 海运 (B/L)", "🚢 Море (B/L)", "🚢 Sea (B/L)"),
+                            "air" to pickByLang(currentLang, "✈️ 空运 (AWB)", "✈️ Авиа (AWB)", "✈️ Air (AWB)")
+                        )
+                        val vehicleLabel = when (shipMode) {
+                            "rail" -> pickByLang(currentLang, "集装箱号 / 班列车次", "Контейнер / Поезд", "Container / Train No.")
+                            "sea" -> pickByLang(currentLang, "集装箱号 / 船名航次", "Контейнер / Судно", "Container / Vessel")
+                            "air" -> pickByLang(currentLang, "航班号 / 主运单号", "Рейс / Мастер AWB", "Flight / Master AWB")
+                            else -> stringResource(R.string.shipment_vehicle_label)
+                        }
+                        val docLabel = when (shipMode) {
+                            "rail" -> pickByLang(currentLang, "随货单证号（SMGS 铁路运单 / 箱唛）", "Номер SMGS / маркировка", "SMGS Waybill / Mark")
+                            "sea" -> pickByLang(currentLang, "随货单证号（B/L 海运提单 / 箱唛）", "Коносамент B/L / маркировка", "Bill of Lading (B/L) / Mark")
+                            "air" -> pickByLang(currentLang, "随货单证号（AWB 空运单 / 箱唛）", "Авианакладная AWB", "Air Waybill (AWB) / Mark")
+                            else -> stringResource(R.string.shipment_doc_ref_label)
+                        }
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(stringResource(R.string.shipment_form_title), color = BrandBlue, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = pickByLang(
+                                        currentLang,
+                                        "录入第 $nextBatchNo 批发运（已录 ${orderShipments.size} 批）",
+                                        "Новая отгрузка · Партия #$nextBatchNo",
+                                        "Add Dispatch Batch #$nextBatchNo"
+                                    ),
+                                    color = BrandBlue,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = if (roleCode == "supplier") {
+                                        pickByLang(
+                                            currentLang,
+                                            "供应商出厂交接：选择交通工具、填好数量与运费，系统自动通知跨境物流商提货",
+                                            "Выдача с фабрики: выберите транспорт, кол-во и фрахт — логист получит уведомление",
+                                            "Factory handoff: pick transport mode, qty & freight; carrier will be notified"
+                                        )
+                                    } else {
+                                        pickByLang(
+                                            currentLang,
+                                            "物流商干线提货：选择交通工具、填好载具号、运单号与运费，便于俄方按批核验",
+                                            "Забор логистом: выберите транспорт, ТС, трек и фрахт для таможни РФ",
+                                            "Carrier pickup: pick mode, vehicle, tracking & freight for RU customs"
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                                Text(
+                                    text = pickByLang(currentLang, "跨境交通工具", "Вид транспорта", "Transport Mode"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextMain
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    modeOptions.forEach { (code, label) ->
+                                        FilterChip(
+                                            selected = shipMode == code,
+                                            onClick = {
+                                                shipMode = code
+                                                val yr = LocalDate.now().year
+                                                shipVehicle = when (code) {
+                                                    "rail" -> "MSCU-482910$nextBatchNo"
+                                                    "sea" -> "COSU-719204$nextBatchNo"
+                                                    "air" -> "SU-205-CARGO"
+                                                    else -> "TRK-8821-CN"
+                                                }
+                                                shipDocRef = when (code) {
+                                                    "rail" -> "SMGS-$yr-00$nextBatchNo"
+                                                    "sea" -> "BL-$yr-00$nextBatchNo"
+                                                    "air" -> "AWB-$yr-00$nextBatchNo"
+                                                    else -> "CMR-$yr-0917"
+                                                }
+                                            },
+                                            label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                        )
+                                    }
+                                }
                                 OutlinedTextField(
                                     value = shipQty,
                                     onValueChange = { shipQty = it },
@@ -619,29 +883,125 @@ fun OrderDetailScreen(
                                 OutlinedTextField(
                                     value = shipVehicle,
                                     onValueChange = { shipVehicle = it },
-                                    label = { Text(stringResource(R.string.shipment_vehicle_label)) },
+                                    label = { Text(vehicleLabel) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = shipTrackingNo,
+                                    onValueChange = { shipTrackingNo = it },
+                                    label = {
+                                        Text(
+                                            pickByLang(
+                                                currentLang,
+                                                "国际运单号 / 集装箱追踪号（选填，俄方核对）",
+                                                "Международный трек-номер (опционально)",
+                                                "Intl Tracking / Container No. (optional)"
+                                            )
+                                        )
+                                    },
+                                    placeholder = { Text("RU-CN-${LocalDate.now().year}-00$nextBatchNo") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 OutlinedTextField(
                                     value = shipDocRef,
                                     onValueChange = { shipDocRef = it },
-                                    label = { Text(stringResource(R.string.shipment_doc_ref_label)) },
+                                    label = { Text(docLabel) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                Text(
+                                    text = pickByLang(
+                                        currentLang,
+                                        "本批运费与承担方（合同条款 $orderIncoterms · 默认${localizedFreightPayer(defaultFreightPayer, currentLang)}）",
+                                        "Фрахт партии ($orderIncoterms · по умолч.: ${localizedFreightPayer(defaultFreightPayer, currentLang)})",
+                                        "Batch Freight ($orderIncoterms · default: ${localizedFreightPayer(defaultFreightPayer, currentLang)})"
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextMain
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf("buyer", "supplier").forEach { payer ->
+                                        FilterChip(
+                                            selected = shipFreightPayer == payer,
+                                            onClick = { shipFreightPayer = payer },
+                                            label = { Text(localizedFreightPayer(payer, currentLang), style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                    listOf("CNY", "RUB").forEach { cur ->
+                                        FilterChip(
+                                            selected = shipFreightCurrency == cur,
+                                            onClick = { shipFreightCurrency = cur },
+                                            label = { Text(cur, style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = shipFreightCost,
+                                    onValueChange = { shipFreightCost = it },
+                                    label = {
+                                        Text(
+                                            pickByLang(
+                                                currentLang,
+                                                "本批运费金额（$shipFreightCurrency，选填）",
+                                                "Стоимость фрахта ($shipFreightCurrency, опц.)",
+                                                "Freight Cost ($shipFreightCurrency, optional)"
+                                            )
+                                        )
+                                    },
+                                    placeholder = { Text(if (shipMode == "air") "18500" else if (shipMode == "rail") "6200" else "4800") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                if (shipFreightCost.trim().toDoubleOrNull()?.let { it > 0.0 } == true) {
+                                    FilterChip(
+                                        selected = shipCreateFreightInvoice,
+                                        onClick = { shipCreateFreightInvoice = !shipCreateFreightInvoice },
+                                        label = {
+                                            Text(
+                                                pickByLang(
+                                                    currentLang,
+                                                    if (shipCreateFreightInvoice) "✓ 同步在财务结算生成运费单 (FRT)" else "同步在财务结算生成运费单 (FRT)",
+                                                    if (shipCreateFreightInvoice) "✓ Создать счёт за фрахт (FRT)" else "Создать счёт за фрахт (FRT)",
+                                                    if (shipCreateFreightInvoice) "✓ Create freight invoice (FRT)" else "Create freight invoice (FRT)"
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    )
+                                }
                                 Button(
                                     enabled = canSubmitShipment,
                                     onClick = {
+                                        val shouldReturnToStages = cameFromStageShortcut
                                         viewModel.createShipment(
                                             orderId = activeOrder.id,
                                             vehicleNo = shipVehicle.trim(),
-                                            trackingNo = null,
+                                            trackingNo = shipTrackingNo.trim().ifBlank { null },
                                             departureDate = shipDate.trim(),
                                             shippedQty = shipQty.trim(),
-                                            docRef = shipDocRef.trim()
+                                            docRef = shipDocRef.trim(),
+                                            transportMode = shipMode,
+                                            freightCost = shipFreightCost.trim(),
+                                            freightCurrency = shipFreightCurrency,
+                                            freightPayer = shipFreightPayer,
+                                            createFreightInvoice = shipCreateFreightInvoice,
+                                            onSuccess = {
+                                                if (shouldReturnToStages) {
+                                                    activeTab = 0
+                                                    cameFromStageShortcut = false
+                                                }
+                                            }
                                         )
                                         shipQty = ""
+                                        shipTrackingNo = ""
+                                        shipFreightCost = ""
+                                        shipCreateFreightInvoice = false
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {

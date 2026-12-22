@@ -481,7 +481,12 @@ class TradeRepository @Inject constructor(
         trackingNo: String?,
         departureDate: String?,
         shippedQty: String,
-        docRef: String
+        docRef: String,
+        transportMode: String = "truck",
+        freightCost: String = "",
+        freightCurrency: String = "CNY",
+        freightPayer: String = "supplier",
+        createFreightInvoice: Boolean = false
     ): Result<ShipmentDto> = try {
         val depIso = if (!departureDate.isNullOrBlank()) "${departureDate.trim()}T09:00:00Z" else null
         val res = api.createShipment(
@@ -491,7 +496,12 @@ class TradeRepository @Inject constructor(
                 trackingNo = trackingNo?.ifBlank { null },
                 departureAt = depIso,
                 shippedQty = shippedQty,
-                docRef = docRef
+                docRef = docRef,
+                transportMode = transportMode,
+                freightCost = freightCost,
+                freightCurrency = freightCurrency,
+                freightPayer = freightPayer,
+                createFreightInvoice = createFreightInvoice
             )
         )
         if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
@@ -769,13 +779,6 @@ class TradeRepository @Inject constructor(
             error(extractErrorDetail(res.errorBody()?.string().orEmpty(), "HTTP ${res.code()}"))
         }
         res.body()!!
-    }
-
-    private fun extractErrorDetail(raw: String, fallback: String): String {
-        if (raw.isBlank()) return fallback
-        return runCatching {
-            org.json.JSONObject(raw).optString("detail").ifBlank { fallback }
-        }.getOrDefault(fallback)
     }
 
     suspend fun fetchThreads(orderId: Long? = null): Result<List<MessageThreadDto>> = runCatching {

@@ -622,4 +622,30 @@ interface TradeLiteApi {
 
     @GET("api/v1/fx/rates/")
     suspend fun getFxRates(): Response<FxRatesDto>
+
+    @POST("api/v1/devices/register-token/")
+    suspend fun registerDeviceToken(@Body body: DeviceTokenRegisterBody): Response<DeviceTokenDto>
+
+    @POST("api/v1/devices/unregister-token/")
+    suspend fun unregisterDeviceToken(@Body body: DeviceTokenUnregisterBody): Response<Map<String, Any>>
 }
+
+data class DeviceTokenRegisterBody(
+    @SerializedName("push_token") val pushToken: String,
+    val platform: String = "android",
+    @SerializedName("os_version") val osVersion: String = "",
+    @SerializedName("app_version") val appVersion: String = "1.0.0"
+)
+
+data class DeviceTokenUnregisterBody(
+    @SerializedName("push_token") val pushToken: String
+)
+
+data class DeviceTokenDto(
+    val id: Long,
+    val platform: String,
+    @SerializedName("os_version") val osVersion: String? = null,
+    @SerializedName("app_version") val appVersion: String? = null,
+    @SerializedName("push_token") val pushToken: String? = null,
+    @SerializedName("last_seen_at") val lastSeenAt: String? = null
+)

@@ -69,7 +69,8 @@ data class TradeUiState(
 @HiltViewModel
 class TradeAppViewModel @Inject constructor(
     private val repo: TradeRepository,
-    private val wsClient: TradeWebSocketClient
+    private val wsClient: TradeWebSocketClient,
+    private val pushManager: com.sinorus.tradelite.core.push.TradePushManager
 ) : ViewModel() {
 
     val sessionFlow = repo.sessionFlow
@@ -113,7 +114,13 @@ class TradeAppViewModel @Inject constructor(
         }
         viewModelScope.launch {
             repo.sessionFlow.collect { session ->
-                if (session != null) { wsClient.connect() } else { wsClient.disconnect() }
+                if (session != null) {
+                    wsClient.connect()
+                    pushManager.registerCurrentToken()
+                } else {
+                    wsClient.disconnect()
+                    pushManager.unregisterCurrentToken()
+                }
             }
         }
         viewModelScope.launch {
@@ -124,8 +131,20 @@ class TradeAppViewModel @Inject constructor(
                         if (threadsRes.isSuccess) {
                             _uiState.update { it.copy(threads = threadsRes.getOrDefault(it.threads)) }
                         }
+                        pushManager.showSystemNotification(
+                            title = event.senderName.ifBlank { "SinoRus TradeLite" },
+                            body = event.bodyOriginal.ifBlank { event.bodyTranslated },
+                            orderId = event.orderId
+                        )
                     }
-                    is WsTradeEvent.Notification -> refreshAll()
+                    is WsTradeEvent.Notification -> {
+                        refreshAll()
+                        pushManager.showSystemNotification(
+                            title = event.title,
+                            body = event.body,
+                            orderId = event.orderId
+                        )
+                    }
                     else -> Unit
                 }
             }

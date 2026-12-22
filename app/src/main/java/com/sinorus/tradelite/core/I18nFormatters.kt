@@ -101,9 +101,53 @@ fun pickBilingualMessage(lang: String, raw: String): String {
     val demoMatch = Regex("""\s*\[Demo:\s*[^\]]+]$""").find(raw)
     val suffix = demoMatch?.value.orEmpty()
     val body = if (demoMatch != null) raw.removeSuffix(suffix) else raw
-    val parts = body.split(" / ", limit = 2)
-    val chosen = if (lang.startsWith("zh", ignoreCase = true)) parts[1].trim() else parts[0].trim()
+    val parts = body.split(" / ").map { it.trim() }.filter { it.isNotEmpty() }
+    if (parts.size < 2) return raw
+    val chosen = when {
+        lang.startsWith("zh", ignoreCase = true) ->
+            parts.firstOrNull { HAS_CJK_REGEX.containsMatchIn(it) } ?: parts.last()
+        lang.startsWith("ru", ignoreCase = true) ->
+            parts.firstOrNull { HAS_CYR_REGEX.containsMatchIn(it) } ?: parts.first()
+        else ->
+            parts.firstOrNull { !HAS_CJK_REGEX.containsMatchIn(it) && !HAS_CYR_REGEX.containsMatchIn(it) }
+                ?: parts.first()
+    }
     return "$chosen$suffix"
+}
+
+fun localizeTrackingLocation(lang: String, raw: String): String {
+    var text = pickBilingualMessage(lang, raw).trim()
+    when {
+        lang.startsWith("ru", ignoreCase = true) -> {
+            text = text
+                .replace("跨境干线提货", "Забор логистом")
+                .replace("工厂出货交接", "Выдача с фабрики")
+                .replace("中俄铁路", "Ж/Д")
+                .replace("公路汽运", "Авто")
+                .replace("海运", "Море")
+                .replace("空运", "Авиа")
+                .replace(Regex("""批次\s*#?(\d+)"""), "Партия $1")
+                .replace(Regex("""第\s*(\d+)\s*批"""), "Партия $1")
+                .replace(Regex("""Партия\s*#(\d+)"""), "Партия $1")
+        }
+        lang.startsWith("en", ignoreCase = true) -> {
+            text = text
+                .replace("跨境干线提货", "Carrier pickup")
+                .replace("工厂出货交接", "Factory handoff")
+                .replace("中俄铁路", "Rail")
+                .replace("公路汽运", "Truck")
+                .replace("海运", "Sea")
+                .replace("空运", "Air")
+                .replace(Regex("""批次\s*#?(\d+)"""), "Batch $1")
+                .replace(Regex("""第\s*(\d+)\s*批"""), "Batch $1")
+        }
+        else -> {
+            text = text
+                .replace("Отгрузка партии", "已发运批次")
+                .replace(Regex("""批次\s*#(\d+)"""), "第 $1 批")
+        }
+    }
+    return text
 }
 
 fun localizedUnit(lang: String, rawUnit: String?): String {

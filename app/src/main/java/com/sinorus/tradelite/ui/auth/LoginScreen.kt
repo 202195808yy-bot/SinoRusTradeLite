@@ -64,6 +64,7 @@ import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.designsystem.BrandBlue
+import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardBorder
 import com.sinorus.tradelite.core.designsystem.CardWhite
 import com.sinorus.tradelite.core.designsystem.CleanWhiteCard
@@ -88,15 +89,16 @@ fun LoginScreen(
 
     val languages = listOf("zh" to "中文", "ru" to "Русский", "en" to "EN")
     val demoRoles = listOf(
-        pickByLang(currentLang, "采购商 · 弗拉基米尔纺织", "Закупщик · Владимир Текстиль", "Buyer · Vladimir Textile") to "buyer_ivan@tradelite.local",
-        pickByLang(currentLang, "供应商 · 黑龙江纺织", "Поставщик · Хэйлунцзян Текстиль", "Supplier · HLJ Textile") to "supplier_li@tradelite.local",
-        pickByLang(currentLang, "供应商 · 深圳华创电子", "Поставщик · Шэньчжэнь Хуачуан", "Supplier · SZ Huachuang") to "supplier_chen@tradelite.local",
-        pickByLang(currentLang, "供应商 · 哈尔滨精密机电", "Поставщик · Харбин Машиностроение", "Supplier · Harbin Machinery") to "supplier_zhang@tradelite.local",
-        pickByLang(currentLang, "供应商 · 义乌恒通百货", "Поставщик · Иу Хэнтун", "Supplier · Yiwu Hengtong") to "supplier_wang@tradelite.local",
-        pickByLang(currentLang, "物流 · 欧亚跨境物流", "Логист · ЕвразияТрансЛогистик", "Logistics · EurasiaTrans") to "logistics_sergey@tradelite.local",
-        pickByLang(currentLang, "清关 · 欧亚跨境物流", "Таможня · ЕвразияТрансЛогистик", "Customs · EurasiaTrans") to "customs_elena@tradelite.local",
-        pickByLang(currentLang, "财务 · 弗拉基米尔纺织", "Финансы · Владимир Текстиль", "Finance · Vladimir Textile") to "finance_olga@tradelite.local",
-        pickByLang(currentLang, "系统管理员", "Администратор", "System Admin") to "admin_yao@tradelite.local"
+        Triple("buyer_ivan@tradelite.local", pickByLang(currentLang, "采购商 · Иван", "Покупатель · Иван", "Buyer · Ivan"), pickByLang(currentLang, "弗拉基米尔纺织", "Владимир Текстиль", "Vladimir Textile")),
+        Triple("supplier_li@tradelite.local", pickByLang(currentLang, "供应商 · 李伟", "Поставщик · Ли Вэй", "Supplier · Li Wei"), pickByLang(currentLang, "黑龙江纺织", "Хэйлунцзян Текстиль", "HLJ Textile")),
+        Triple("supplier_chen@tradelite.local", pickByLang(currentLang, "供应商 · 陈敏", "Поставщик · Чэнь Минь", "Supplier · Chen Min"), pickByLang(currentLang, "深圳华创电子", "Шэньчжэнь Хуачуан", "SZ Huachuang")),
+        Triple("supplier_zhang@tradelite.local", pickByLang(currentLang, "供应商 · 张强", "Поставщик · Чжан Цян", "Supplier · Zhang Qiang"), pickByLang(currentLang, "哈尔滨精密机电", "Харбин Машиностроение", "Harbin Machinery")),
+        Triple("supplier_wang@tradelite.local", pickByLang(currentLang, "供应商 · 王磊", "Поставщик · Ван Лэй", "Supplier · Wang Lei"), pickByLang(currentLang, "义乌恒通百货", "Иу Хэнтун", "Yiwu Hengtong")),
+        Triple("logistics_sergey@tradelite.local", pickByLang(currentLang, "物流 · Сергей", "Логист · Сергей", "Logistics · Sergey"), pickByLang(currentLang, "欧亚跨境物流", "ЕвразияТрансЛогистик", "EurasiaTransLogistics")),
+        Triple("customs_elena@tradelite.local", pickByLang(currentLang, "报关代理 · Елена", "Брокер · Елена", "Customs · Elena"), pickByLang(currentLang, "欧亚跨境物流", "ЕвразияТрансЛогистик", "EurasiaTransLogistics")),
+        Triple("finance_olga@tradelite.local", pickByLang(currentLang, "财务 · Ольга", "Финансы · Ольга", "Finance · Olga"), pickByLang(currentLang, "弗拉基米尔纺织", "Владимир Текстиль", "Vladimir Textile")),
+        Triple("finance_zhou@tradelite.local", pickByLang(currentLang, "财务 · 周敏", "Финансы · Чжоу Минь", "Finance · Zhou Min"), pickByLang(currentLang, "黑龙江纺织", "Хэйлунцзян Текстиль", "HLJ Textile")),
+        Triple("admin_yao@tradelite.local", pickByLang(currentLang, "管理员 · 严耀", "Админ · Янь Яо", "Admin · Yan Yao"), pickByLang(currentLang, "平台运维中心", "Операционный центр", "Platform Ops"))
     )
 
     var email by remember { mutableStateOf("buyer_ivan@tradelite.local") }
@@ -375,24 +377,62 @@ fun LoginScreen(
 
         AnimatedVisibility(visible = showDemoAccounts) {
             CleanWhiteCard(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    demoRoles.forEach { (label, loginAddr) ->
-                        FilterChip(
-                            selected = email == loginAddr,
-                            onClick = {
-                                email = loginAddr
-                                password = "TradeLite2026!"
-                                showDemoAccounts = false
-                                viewModel.clearFeedback()
-                            },
-                            label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                        )
+                    Text(
+                        text = pickByLang(
+                            currentLang,
+                            "点击角色自动填入账号密码，再点上方「登录」即可切换",
+                            "Нажмите на роль для автозаполнения логина и пароля",
+                            "Tap a role to auto-fill email & password"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                    demoRoles.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pair.forEach { (loginAddr, title, org) ->
+                                val isSelected = email.equals(loginAddr, ignoreCase = true)
+                                Surface(
+                                    onClick = {
+                                        email = loginAddr
+                                        password = "TradeLite2026!"
+                                        viewModel.clearFeedback()
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSelected) BrandBlueSoft else CardWhite,
+                                    border = BorderStroke(1.dp, if (isSelected) BrandBlue else CardBorder),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isSelected) BrandBlue else TextMain,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = org,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            if (pair.size == 1) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
                 }
             }

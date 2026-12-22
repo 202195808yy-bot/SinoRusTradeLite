@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.localizedStatus
+import com.sinorus.tradelite.core.localizeTrackingLocation
 import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
@@ -136,6 +137,7 @@ fun TrackingScreen(
                 val carrierLabel = shipment?.carrierNameRu?.let { raw ->
                     val orgMatch = state.organizations.firstOrNull { it.nameRu.equals(raw, ignoreCase = true) }
                     when {
+                        lang == "zh" && !shipment.carrierNameCn.isNullOrBlank() -> shipment.carrierNameCn
                         lang == "zh" && !orgMatch?.nameCn.isNullOrBlank() -> orgMatch!!.nameCn
                         else -> localizeCarrierName(raw, lang)
                     }
@@ -195,8 +197,13 @@ fun TrackingScreen(
                         selected = item.id == shipment?.id,
                         onClick = { selectedShipmentId = item.id },
                         label = {
+                            val chipText = when (lang) {
+                                "ru" -> "Партия ${item.batchIndex} · ${item.number}"
+                                "en" -> "Batch ${item.batchIndex} · ${item.number}"
+                                else -> "第${item.batchIndex}批 · ${item.number}"
+                            }
                             Text(
-                                "#${item.batchIndex} ${item.number}",
+                                chipText,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -228,9 +235,9 @@ fun TrackingScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val batchLabel = when (lang) {
-                            "ru" -> "Партия #${s.batchIndex}/${s.totalBatches}"
-                            "en" -> "Batch #${s.batchIndex}/${s.totalBatches}"
-                            else -> "批次 #${s.batchIndex}/${s.totalBatches}"
+                            "ru" -> "Партия ${s.batchIndex} из ${s.totalBatches}"
+                            "en" -> "Batch ${s.batchIndex} of ${s.totalBatches}"
+                            else -> "第 ${s.batchIndex} 批（共 ${s.totalBatches} 批）"
                         }
                         Text(
                             text = "$batchLabel · ${s.number} · ${s.orderNumber ?: "#${s.order}"}",
@@ -286,8 +293,16 @@ fun TrackingScreen(
                             color = BrandBlue
                         )
                     }
+                    val vehicleTitle = when (s.transportMode.lowercase()) {
+                        "rail" -> if (lang == "zh") "集装箱/班列" else if (lang == "ru") "Контейнер/Поезд" else "Container/Train"
+                        "sea" -> if (lang == "zh") "集装箱/航次" else if (lang == "ru") "Контейнер/Судно" else "Container/Vessel"
+                        "air" -> if (lang == "zh") "航班/主单" else if (lang == "ru") "Рейс/AWB" else "Flight/AWB"
+                        else -> if (lang == "zh") "车牌" else if (lang == "ru") "ТС" else "Vehicle"
+                    }
+                    val trackTitle = if (lang == "zh") "运单号" else if (lang == "ru") "Трек" else "Tracking"
+                    val trackVal = s.trackingNo?.takeIf { it.isNotBlank() } ?: if (lang == "zh") "待绑定" else if (lang == "ru") "не указан" else "Pending"
                     Text(
-                        text = stringResource(R.string.track_vehicle_label, s.vehicleNo ?: "—", s.trackingNo ?: "—"),
+                        text = "$vehicleTitle：${s.vehicleNo?.ifBlank { "—" } ?: "—"} · $trackTitle：$trackVal",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted
                     )
@@ -364,7 +379,7 @@ fun TrackingScreen(
                             val isLast = idx == displayEvents.lastIndex
                             val isFirst = idx == 0
                             val statusLabel = localizeTrackCode(ev.statusCode, lang)
-                            val cleanLocation = humanizeTrackLocation(ev.location, s.number, lang)
+                            val cleanLocation = localizeTrackingLocation(lang, humanizeTrackLocation(ev.location, s.number, lang))
                             val dotColor = when (ev.statusCode.uppercase()) {
                                 "DELIVERED", "BORDER_CLEARED", "CUSTOMS_CLEARED" -> StatusGreen
                                 "SCANNED_CHECKPOINT" -> StatusAmber
@@ -437,12 +452,14 @@ fun TrackingScreen(
             if (canUpdateTracking) {
                 val carrierProviders = remember(lang) {
                     listOf(
-                        "17track" to when (lang) { "ru" -> "17TRACK"; "en" -> "17TRACK"; else -> "17TRACK" },
-                        "cdek" to when (lang) { "ru" -> "СДЭК (CDEK)"; "en" -> "CDEK"; else -> "CDEK 专线" },
+                        "rzd_rail" to when (lang) { "ru" -> "РЖД / ЖД"; "en" -> "RZD Rail"; else -> "俄铁/中欧班列" },
+                        "17track" to when (lang) { "ru" -> "17TRACK"; "en" -> "17TRACK"; else -> "17TRACK 聚合" },
+                        "cdek" to when (lang) { "ru" -> "СДЭК (CDEK)"; "en" -> "CDEK"; else -> "CDEK 俄境专线" },
                         "sf_intl" to when (lang) { "ru" -> "SF Express"; "en" -> "SF Intl"; else -> "顺丰国际" }
                     )
                 }
-                var selectedProvider by remember { mutableStateOf("17track") }
+                val defaultProvider = if (s.transportMode.equals("rail", ignoreCase = true)) "rzd_rail" else "17track"
+                var selectedProvider by remember(s.id, s.transportMode) { mutableStateOf(defaultProvider) }
                 var carrierTrackingNo by remember(s.id, s.trackingNo) { mutableStateOf(s.trackingNo.orEmpty()) }
 
                 CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
@@ -693,5 +710,13 @@ private fun humanizeTrackLocation(raw: String, shipmentNo: String, lang: String)
             else -> if (qty.isNotBlank()) "批次 $shpNo 已发车（$qty 件）" else "批次 $shpNo 已发车"
         }
     }
-    return pickBilingualMessage(lang, raw)
+    val normalized = pickBilingualMessage(lang, raw).replace(Regex("批次\\s*#(\\d+)")) { m ->
+        val n = m.groupValues[1]
+        when (lang) {
+            "ru" -> "Партия №$n"
+            "en" -> "Batch $n"
+            else -> "第 $n 批"
+        }
+    }
+    return normalized
 }

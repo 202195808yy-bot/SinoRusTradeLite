@@ -310,6 +310,7 @@ data class ShipmentDto(
     @SerializedName("order_number") val orderNumber: String? = null,
     val number: String,
     @SerializedName("carrier_name_ru") val carrierNameRu: String? = null,
+    @SerializedName("carrier_name_cn") val carrierNameCn: String? = null,
     @SerializedName("vehicle_no") val vehicleNo: String? = null,
     @SerializedName("tracking_no") val trackingNo: String? = null,
     val status: String,

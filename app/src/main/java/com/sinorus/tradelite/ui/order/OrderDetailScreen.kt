@@ -30,9 +30,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,6 +56,7 @@ import com.sinorus.tradelite.core.localizedIncidentType
 import com.sinorus.tradelite.core.localizedStage
 import com.sinorus.tradelite.core.localizedStatus
 import com.sinorus.tradelite.core.localizedUnit
+import com.sinorus.tradelite.core.localizeTrackingLocation
 import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.pickTranslatedTitle
@@ -430,7 +431,7 @@ fun OrderDetailScreen(
             formatTabLabel(stringResource(R.string.order_tab_incidents), orderIncidents.size),
             formatTabLabel(stringResource(R.string.order_tab_chat), orderMsgs.size)
         )
-        TabRow(selectedTabIndex = activeTab) {
+        ScrollableTabRow(selectedTabIndex = activeTab, edgePadding = 4.dp) {
             tabTitles.forEachIndexed { idx, title ->
                 Tab(
                     selected = activeTab == idx,
@@ -438,7 +439,7 @@ fun OrderDetailScreen(
                         activeTab = idx
                         if (idx == 0) cameFromStageShortcut = false
                     },
-                    text = { Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    text = { Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
                 )
             }
         }
@@ -647,9 +648,9 @@ fun OrderDetailScreen(
                         Text(
                             text = pickByLang(
                                 currentLang,
-                                "跨境接力说明：中国供应商登记工厂出货交接，跨境物流商承运并绑定国际运单。每批生成唯一编号（批次 #1/#2 + SHP 码 + 箱唛/CMR），俄方清关与仓库扫码即可精准区分批次。",
-                                "Эстафета доставки: поставщик фиксирует выдачу с фабрики, логист оформляет международный рейс. Каждая партия имеет номер (#1/#2 + код SHP + CMR) для точной идентификации на складе в РФ.",
-                                "Cross-border handoff: supplier logs factory handoff, carrier binds international waybill. Each batch carries a unique #1/#2 + SHP barcode + CMR mark for Russian warehouse identification."
+                                "跨境接力说明：中国供应商登记工厂出货交接，跨境物流商承运并绑定国际运单。每批生成唯一编号（第1批/第2批 + SHP 码 + 箱唛/CMR），俄方清关与仓库扫码即可精准区分批次。",
+                                "Эстафета доставки: поставщик фиксирует выдачу с фабрики, логист оформляет международный рейс. Каждая партия имеет номер (Партия 1/2 + код SHP + CMR) для точной идентификации на складе в РФ.",
+                                "Cross-border handoff: supplier logs factory handoff, carrier binds international waybill. Each batch carries a unique Batch 1/2 + SHP barcode + CMR mark for Russian warehouse identification."
                             ),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             style = MaterialTheme.typography.labelSmall,
@@ -684,6 +685,64 @@ fun OrderDetailScreen(
                         }
                     }
 
+                    // PM Dispatch Ledger: cumulative shipped qty vs order total + over-shipment alert
+                    val orderTargetQty = activeOrder.requestQty?.toDoubleOrNull() ?: 0.0
+                    val qtyNumberRegex = remember { Regex("\\d+(\\.\\d+)?") }
+                    val cumulativeShippedQty = orderShipments.sumOf { shp ->
+                        qtyNumberRegex.find(shp.shippedQty)?.value?.toDoubleOrNull() ?: 0.0
+                    }
+                    val unitLabel = localizedUnit(currentLang, activeOrder.requestUnit)
+                    if (orderTargetQty > 0.0 && orderShipments.isNotEmpty()) {
+                        val isOverShipped = cumulativeShippedQty > orderTargetQty + 0.001
+                        val remainingQty = (orderTargetQty - cumulativeShippedQty).coerceAtLeast(0.0)
+                        val fmtNum: (Double) -> String = { v -> if (v % 1.0 == 0.0) v.toLong().toString() else String.format(Locale.US, "%.2f", v) }
+                        val bgColor = when {
+                            isOverShipped -> StatusRedSoft
+                            remainingQty <= 0.001 -> StatusGreenSoft
+                            else -> BrandBlueSoft
+                        }
+                        val fgColor = when {
+                            isOverShipped -> StatusRed
+                            remainingQty <= 0.001 -> StatusGreen
+                            else -> BrandBlue
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = bgColor,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = if (isOverShipped) {
+                                        pickByLang(
+                                            currentLang,
+                                            "⚠ 超发预警：累计已录 ${fmtNum(cumulativeShippedQty)} $unitLabel，超出订单总量 ${fmtNum(orderTargetQty)} $unitLabel（共 ${orderShipments.size} 批），请核对是否重复录单",
+                                            "⚠ Переотгрузка: ${fmtNum(cumulativeShippedQty)} из ${fmtNum(orderTargetQty)} $unitLabel (${orderShipments.size} парт.) — проверьте дубли",
+                                            "⚠ Over-dispatched: ${fmtNum(cumulativeShippedQty)} / ${fmtNum(orderTargetQty)} $unitLabel (${orderShipments.size} batches)"
+                                        )
+                                    } else if (remainingQty <= 0.001) {
+                                        pickByLang(
+                                            currentLang,
+                                            "✓ 发运数量已齐：累计 ${fmtNum(cumulativeShippedQty)} / ${fmtNum(orderTargetQty)} $unitLabel（共 ${orderShipments.size} 批）",
+                                            "✓ Отгружено полностью: ${fmtNum(cumulativeShippedQty)} / ${fmtNum(orderTargetQty)} $unitLabel (${orderShipments.size} парт.)",
+                                            "✓ Fully dispatched: ${fmtNum(cumulativeShippedQty)} / ${fmtNum(orderTargetQty)} $unitLabel (${orderShipments.size} batches)"
+                                        )
+                                    } else {
+                                        pickByLang(
+                                            currentLang,
+                                            "发运进度：已发 ${fmtNum(cumulativeShippedQty)} / ${fmtNum(orderTargetQty)} $unitLabel · 剩余待发 ${fmtNum(remainingQty)} $unitLabel（共 ${orderShipments.size} 批）",
+                                            "Отгрузка: ${fmtNum(cumulativeShippedQty)} / ${fmtNum(orderTargetQty)} $unitLabel · Остаток: ${fmtNum(remainingQty)} $unitLabel",
+                                            "Dispatched: ${fmtNum(cumulativeShippedQty)} / ${fmtNum(orderTargetQty)} $unitLabel · Remaining: ${fmtNum(remainingQty)} $unitLabel"
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = fgColor
+                                )
+                            }
+                        }
+                    }
+
                     if (orderShipments.isEmpty()) {
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -696,12 +755,15 @@ fun OrderDetailScreen(
                     } else {
                         val sortedShipments = orderShipments.sortedBy { it.batchIndex }
                         sortedShipments.forEach { shp ->
-                            val carrier = localizeOrderCarrier(shp.carrierNameRu, currentLang)
+                            val orgCarrierCn = shp.carrierNameCn?.takeIf { it.isNotBlank() }
+                                ?: state.organizations.firstOrNull { it.nameRu.equals(shp.carrierNameRu, ignoreCase = true) }?.nameCn
+                            val carrier = localizeOrderCarrier(shp.carrierNameRu, currentLang, orgCarrierCn)
+                            val totalB = shp.totalBatches.coerceAtLeast(sortedShipments.size)
                             val batchTag = pickByLang(
                                 currentLang,
-                                "批次 #${shp.batchIndex}/${shp.totalBatches.coerceAtLeast(sortedShipments.size)}",
-                                "Партия #${shp.batchIndex}/${shp.totalBatches.coerceAtLeast(sortedShipments.size)}",
-                                "Batch #${shp.batchIndex}/${shp.totalBatches.coerceAtLeast(sortedShipments.size)}"
+                                "第 ${shp.batchIndex} 批（共 $totalB 批）",
+                                "Партия ${shp.batchIndex} из $totalB",
+                                "Batch ${shp.batchIndex} of $totalB"
                             )
                             val modeLabel = localizedTransportMode(shp.transportMode, currentLang)
                             CleanWhiteCard(
@@ -742,14 +804,17 @@ fun OrderDetailScreen(
                                             color = TextMain
                                         )
                                     }
+                                    val trackingDisplay = shp.trackingNo?.takeIf { it.isNotBlank() }
+                                        ?: pickByLang(currentLang, "待绑定", "не указан", "Pending")
                                     Text(
-                                        text = "$carrier · ${pickByLang(currentLang, "载具/柜号", "ТС/Конт.", "Vehicle")}: ${shp.vehicleNo ?: "—"} · ${pickByLang(currentLang, "运单", "Трек", "Track")}: ${shp.trackingNo ?: "—"}",
+                                        text = "$carrier · ${pickByLang(currentLang, "载具/柜号", "ТС/Конт.", "Vehicle")}: ${shp.vehicleNo?.ifBlank { "—" } ?: "—"} · ${pickByLang(currentLang, "运单", "Трек", "Track")}: $trackingDisplay",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextMuted
                                     )
                                     if (shp.latestLocation.isNotBlank()) {
+                                        val cleanLatest = localizeTrackingLocation(currentLang, shp.latestLocation)
                                         Text(
-                                            text = pickByLang(currentLang, "最新节点：${shp.latestLocation}", "Последний статус: ${shp.latestLocation}", "Latest: ${shp.latestLocation}"),
+                                            text = pickByLang(currentLang, "最新节点：$cleanLatest", "Последний статус: $cleanLatest", "Latest: $cleanLatest"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = StatusGreen
                                         )
@@ -806,8 +871,8 @@ fun OrderDetailScreen(
                                     text = pickByLang(
                                         currentLang,
                                         "录入第 $nextBatchNo 批发运（已录 ${orderShipments.size} 批）",
-                                        "Новая отгрузка · Партия #$nextBatchNo",
-                                        "Add Dispatch Batch #$nextBatchNo"
+                                        "Новая отгрузка · Партия $nextBatchNo",
+                                        "Add Dispatch Batch $nextBatchNo"
                                     ),
                                     color = BrandBlue,
                                     fontWeight = FontWeight.Bold,
@@ -1210,10 +1275,18 @@ internal fun formatOrderAmount(raw: String, currency: String): String {
     }
 }
 
-private fun localizeOrderCarrier(raw: String?, lang: String): String {
+private fun localizeOrderCarrier(raw: String?, lang: String, cnFallback: String? = null): String {
     val name = raw?.trim().orEmpty()
     if (name.isBlank()) return "—"
-    if (lang == "zh" && name.contains("ЕвразияТрансЛогистик")) return "欧亚跨境物流有限公司"
+    if (lang == "zh") {
+        if (!cnFallback.isNullOrBlank()) return cnFallback
+        if (name.contains("ЕвразияТрансЛогистик")) return "欧亚跨境物流有限公司"
+        if (name.contains("Хэйлунцзян")) return "黑龙江纺织有限公司"
+        if (name.contains("Иу Хэнтун")) return "义乌恒通百货有限公司"
+        if (name.contains("Шэньчжэнь")) return "深圳华创电子有限公司"
+        if (name.contains("Харбин")) return "哈尔滨精密机电有限公司"
+        if (name.contains("Владимир")) return "弗拉基米尔纺织进口有限公司"
+    }
     if (lang == "en" && name.contains("ЕвразияТрансЛогистик")) return "EurasiaTransLogistics LLC"
     return name
 }

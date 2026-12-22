@@ -58,6 +58,7 @@ data class TradeUiState(
     val documentTypes: List<DocumentTypeDto> = emptyList(),
     val completeness: DocumentCompletenessDto? = null,
     val selectedDocOrderId: Long? = null,
+    val selectedPaymentOrderId: Long? = null,
     val lastScanResult: ScanResolveResponseDto? = null,
     val payments: List<PaymentDto> = emptyList(),
     val threads: List<MessageThreadDto> = emptyList(),
@@ -570,6 +571,20 @@ class TradeAppViewModel @Inject constructor(
                     selectedDocOrderId = orderId,
                     documents = docRes.getOrDefault(it.documents),
                     completeness = compRes.getOrNull() ?: it.completeness
+                )
+            }
+        }
+    }
+
+    fun selectPaymentOrder(orderId: Long?) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(selectedPaymentOrderId = orderId, isLoading = true) }
+            val payRes = repo.fetchPayments()
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    selectedPaymentOrderId = orderId,
+                    payments = payRes.getOrDefault(it.payments)
                 )
             }
         }

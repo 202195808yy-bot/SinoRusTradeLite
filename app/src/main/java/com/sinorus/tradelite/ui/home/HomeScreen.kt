@@ -219,7 +219,10 @@ fun HomeScreen(
                     badgeBg = StatusRedSoft,
                     badgeFg = StatusRed,
                     deadlineKey = "9999-12-27",
-                    onOpen = { onNavigate(Routes.PAYMENTS) }
+                    onOpen = {
+                        viewModel.selectPaymentOrder(pay.order)
+                        onNavigate(Routes.PAYMENTS)
+                    }
                 )
             )
         }
@@ -459,7 +462,10 @@ fun HomeScreen(
                         valueColor = TextMain,
                         valueFontSize = 15.sp,
                         modifier = Modifier.weight(1.25f),
-                        onClick = { onNavigate(Routes.PAYMENTS) }
+                        onClick = {
+                            viewModel.selectPaymentOrder(null)
+                            onNavigate(Routes.PAYMENTS)
+                        }
                     )
                 }
                 KpiStripDivider()

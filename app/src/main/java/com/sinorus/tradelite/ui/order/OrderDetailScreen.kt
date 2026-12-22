@@ -411,7 +411,10 @@ fun OrderDetailScreen(
             )
             if (canCommercial) {
                 AssistChip(
-                    onClick = { onNavigate(Routes.PAYMENTS) },
+                    onClick = {
+                        viewModel.selectPaymentOrder(activeOrder?.id)
+                        onNavigate(Routes.PAYMENTS)
+                    },
                     leadingIcon = { Icon(Icons.Outlined.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     label = { Text(stringResource(R.string.order_chip_pay), maxLines = 1) }
                 )
@@ -564,7 +567,10 @@ fun OrderDetailScreen(
                                 } else if (canComplete && needsPaymentConfirm) {
                                     if (roleCode in setOf("finance", "admin")) {
                                         Surface(
-                                            onClick = { onNavigate(Routes.PAYMENTS) },
+                                            onClick = {
+                                                viewModel.selectPaymentOrder(activeOrder.id)
+                                                onNavigate(Routes.PAYMENTS)
+                                            },
                                             shape = RoundedCornerShape(999.dp),
                                             color = BrandBlueSoft
                                         ) {

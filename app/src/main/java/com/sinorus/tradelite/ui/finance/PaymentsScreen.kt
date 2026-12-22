@@ -127,6 +127,59 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
             }
         }
 
+        val filterOrderId = state.selectedPaymentOrderId
+        val filterOrderNumber = filterOrderId?.let { oid ->
+            state.orders.firstOrNull { it.id == oid }?.number
+                ?: state.payments.firstOrNull { it.order == oid }?.orderNumber
+                ?: "#$oid"
+        }
+        val displayedPayments = if (filterOrderId != null) {
+            state.payments.filter { it.order == filterOrderId }
+        } else {
+            state.payments
+        }
+
+        if (filterOrderId != null) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StatusAmberSoft,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = pickByLang(
+                            currentLang,
+                            "当前筛选订单：$filterOrderNumber",
+                            "Фильтр по заказу: $filterOrderNumber",
+                            "Filtered Order: $filterOrderNumber"
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StatusAmber
+                    )
+                    Surface(
+                        onClick = { viewModel.selectPaymentOrder(null) },
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.White
+                    ) {
+                        Text(
+                            text = pickByLang(currentLang, "查看全部账单", "Все счета", "Show All"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrandBlue,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         if (anyCanSubmit) {
             OutlinedTextField(
                 value = bankRef,
@@ -137,7 +190,30 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
             )
         }
 
-        state.payments.forEach { pay ->
+        if (displayedPayments.isEmpty()) {
+            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = pickByLang(
+                            currentLang,
+                            if (filterOrderId != null) "当前订单（$filterOrderNumber）暂无待核销账单" else "暂无结算账单记录",
+                            if (filterOrderId != null) "По заказу $filterOrderNumber пока нет счетов" else "Нет записей об оплатах",
+                            if (filterOrderId != null) "No invoices yet for order $filterOrderNumber" else "No payment invoices yet"
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextMain
+                    )
+                    if (filterOrderId != null) {
+                        OutlinedButton(onClick = { viewModel.selectPaymentOrder(null) }) {
+                            Text(pickByLang(currentLang, "查看全部订单账单", "Показать все счета", "View All Invoices"))
+                        }
+                    }
+                }
+            }
+        }
+
+        displayedPayments.forEach { pay ->
             val st = pay.status.lowercase()
             val isPending = st == "pending"
             val isSubmitted = st == "submitted" || st == "partial"

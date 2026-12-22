@@ -14,7 +14,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.sinorus.tradelite.BuildConfig
 import com.sinorus.tradelite.MainActivity
-import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.network.DeviceTokenRegisterBody
 import com.sinorus.tradelite.core.network.DeviceTokenUnregisterBody
 import com.sinorus.tradelite.core.network.TradeLiteApi
@@ -145,7 +144,7 @@ class TradePushManager @Inject constructor(
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title.ifBlank { "SinoRus TradeLite" })
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

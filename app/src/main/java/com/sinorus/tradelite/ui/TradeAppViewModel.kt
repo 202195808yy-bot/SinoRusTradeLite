@@ -649,14 +649,20 @@ class TradeAppViewModel @Inject constructor(
 
     fun confirmPayment(paymentId: Long, orderNumber: String, bankRef: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             repo.confirmPayment(paymentId, orderNumber, bankRef)
-                .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("收款已确认（$bankRef）", "Платёж подтверждён ($bankRef)", "Payment confirmed ($bankRef)")) }
+                .onSuccess { updated ->
+                    _uiState.update { st ->
+                        st.copy(
+                            isLoading = false,
+                            payments = st.payments.map { if (it.id == updated.id) updated else it },
+                            bannerMessage = tr("收款已确认（$bankRef）", "Платёж подтверждён ($bankRef)", "Payment confirmed ($bankRef)")
+                        )
+                    }
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已加入离线队列：${err.message}", "В офлайн-очереди: ${err.message}", "Queued offline: ${err.message}")) }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = tr("收款确认失败，已加入离线队列：${err.message}", "Ошибка подтверждения (в офлайн-очереди): ${err.message}", "Confirmation queued offline: ${err.message}")) }
                 }
         }
     }

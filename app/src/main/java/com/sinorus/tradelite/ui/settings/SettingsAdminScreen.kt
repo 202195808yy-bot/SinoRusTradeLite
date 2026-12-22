@@ -196,24 +196,51 @@ fun SettingsAdminScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    demoAccounts.forEach { (email, title, comp) ->
-                        val isCurrent = session?.login.equals(email, ignoreCase = true)
-                        FilterChip(
-                            selected = isCurrent,
-                            onClick = {
-                                if (!isCurrent) onQuickSwitchAccount(email)
-                            },
-                            label = {
-                                Column(Modifier.padding(vertical = 2.dp)) {
-                                    Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                    Text(comp, style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                }
+                    demoAccounts.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pair.forEach { (email, title, comp) ->
+                                val username = email.substringBefore("@")
+                                val isCurrent = session?.login.equals(email, ignoreCase = true) ||
+                                    session?.login.equals(username, ignoreCase = true)
+                                FilterChip(
+                                    selected = isCurrent,
+                                    onClick = {
+                                        if (!isCurrent) onQuickSwitchAccount(email)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    label = {
+                                        Column(Modifier.padding(vertical = 3.dp)) {
+                                            Text(
+                                                title,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                comp,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextMuted,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                )
                             }
-                        )
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }

@@ -40,6 +40,12 @@ import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.ui.TradeAppViewModel
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
+
 @Composable
 fun PaymentsScreen(viewModel: TradeAppViewModel) {
     val state by viewModel.uiState.collectAsState()
@@ -58,6 +64,37 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.payments_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = TextMain)
+        }
+
+        state.bannerMessage?.let { msg ->
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StatusGreenSoft,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = msg,
+                    color = StatusGreen,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            }
+        }
+        state.errorMessage?.let { err ->
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StatusAmberSoft,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = err,
+                    color = StatusAmber,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            }
         }
 
         if (canConfirmPayment) {
@@ -105,9 +142,18 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
                     }
                     if (!confirmed && canConfirmPayment) {
                         Button(
+                            enabled = !state.isLoading,
                             onClick = { viewModel.confirmPayment(pay.id, pay.orderNumber ?: "#${pay.order}", bankRef) }
                         ) {
-                            Text(stringResource(R.string.pay_confirm_btn))
+                            if (state.isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Text(stringResource(R.string.pay_confirm_btn))
+                            }
                         }
                     }
                 }

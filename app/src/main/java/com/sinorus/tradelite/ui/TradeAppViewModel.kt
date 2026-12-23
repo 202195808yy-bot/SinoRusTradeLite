@@ -26,6 +26,8 @@ import com.sinorus.tradelite.core.network.WsConnectionState
 import com.sinorus.tradelite.core.network.WsTradeEvent
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -197,36 +199,42 @@ class TradeAppViewModel @Inject constructor(
     fun logout() {
         wsClient.disconnect()
         repo.logout()
+        refreshJob?.cancel()
         _uiState.value = TradeUiState()
     }
 
+    private var refreshJob: Job? = null
+
     fun refreshAll() {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val dashRes = repo.fetchDashboard()
-            val catRes = repo.fetchCatalog()
-            val reqRes = repo.fetchRequests()
-            val ordRes = repo.fetchOrders()
-            val incRes = repo.fetchIncidents()
-            val shipRes = repo.fetchShipments()
-            val docRes = repo.fetchDocuments()
-            val docTypesRes = repo.fetchDocumentTypes()
-            val targetDocOrder = _uiState.value.selectedDocOrderId ?: ordRes.getOrNull()?.firstOrNull()?.id
-            val compRes = repo.fetchDocumentCompleteness(targetDocOrder)
-            val payRes = repo.fetchPayments()
-            val thrRes = repo.fetchThreads()
-            val orgRes = repo.fetchOrganizations()
-            val fxRes = repo.fetchFxRates()
+
+            // Phase 1: Parallel fetch of Home-critical data so KPIs & tasks render in 1 RTT
+            val (dashRes, reqRes, ordRes, docRes, payRes, orgRes) = coroutineScope {
+                val dashD = async { repo.fetchDashboard() }
+                val reqD = async { repo.fetchRequests() }
+                val ordD = async { repo.fetchOrders() }
+                val docD = async { repo.fetchDocuments() }
+                val payD = async { repo.fetchPayments() }
+                val orgD = async { repo.fetchOrganizations() }
+                PhaseOneResult(
+                    dashD.await(),
+                    reqD.await(),
+                    ordD.await(),
+                    docD.await(),
+                    payD.await(),
+                    orgD.await()
+                )
+            }
 
             val requests = reqRes.getOrDefault(_uiState.value.requests)
+            val orders = ordRes.getOrDefault(_uiState.value.orders)
             val currentReqId = _uiState.value.activeRequestId
             val targetRfq = requests.firstOrNull { it.id == currentReqId }
                 ?: requests.firstOrNull { it.status != "confirmed" }
                 ?: requests.firstOrNull()
-            val fetchedOffers = if (targetRfq != null) {
-                repo.compareOffers(targetRfq.id).getOrDefault(_uiState.value.offers)
-            } else emptyList()
-
+            val targetDocOrder = _uiState.value.selectedDocOrderId ?: orders.firstOrNull()?.id
             val anyOk = dashRes.isSuccess || ordRes.isSuccess || reqRes.isSuccess
             val errMsg = if (!anyOk) dashRes.exceptionOrNull()?.message else null
             val orgData = orgRes.getOrNull()
@@ -240,26 +248,79 @@ class TradeAppViewModel @Inject constructor(
                     isOnline = anyOk,
                     errorMessage = errMsg,
                     dashboard = dashRes.getOrDefault(it.dashboard),
-                    catalog = catRes.getOrDefault(it.catalog),
                     requests = requests,
                     activeRequestId = if (keepUserSelection) it.activeRequestId else targetRfq?.id,
-                    offers = if (keepUserSelection) it.offers else fetchedOffers,
-                    orders = ordRes.getOrDefault(it.orders),
-                    incidents = incRes.getOrDefault(it.incidents),
-                    shipments = shipRes.getOrDefault(it.shipments),
+                    orders = orders,
                     documents = docRes.getOrDefault(it.documents),
-                    documentTypes = docTypesRes.getOrDefault(it.documentTypes),
-                    completeness = compRes.getOrNull() ?: it.completeness,
                     selectedDocOrderId = targetDocOrder ?: it.selectedDocOrderId,
                     payments = payRes.getOrDefault(it.payments),
-                    threads = thrRes.getOrDefault(it.threads),
                     organizations = orgData?.organizations ?: it.organizations,
-                    permissions = orgData?.permissions ?: it.permissions,
-                    fxRates = fxRes.getOrDefault(it.fxRates)
+                    permissions = orgData?.permissions ?: it.permissions
+                )
+            }
+
+            // Phase 2: Parallel background fetch of secondary modules (catalog, tracking, chat, FX, offers)
+            val phaseTwo = coroutineScope {
+                val catD = async { repo.fetchCatalog() }
+                val incD = async { repo.fetchIncidents() }
+                val shipD = async { repo.fetchShipments() }
+                val docTypesD = async { repo.fetchDocumentTypes() }
+                val compD = async { repo.fetchDocumentCompleteness(targetDocOrder) }
+                val thrD = async { repo.fetchThreads() }
+                val fxD = async { repo.fetchFxRates() }
+                val offersD = async {
+                    if (targetRfq != null) repo.compareOffers(targetRfq.id).getOrDefault(_uiState.value.offers)
+                    else emptyList()
+                }
+                PhaseTwoResult(
+                    catD.await(),
+                    incD.await(),
+                    shipD.await(),
+                    docTypesD.await(),
+                    compD.await(),
+                    thrD.await(),
+                    fxD.await(),
+                    offersD.await()
+                )
+            }
+
+            _uiState.update {
+                val keepUserSelection = it.activeRequestId != null &&
+                    it.activeRequestId != targetRfq?.id &&
+                    requests.any { r -> r.id == it.activeRequestId }
+                it.copy(
+                    catalog = phaseTwo.catRes.getOrDefault(it.catalog),
+                    offers = if (keepUserSelection) it.offers else phaseTwo.offers,
+                    incidents = phaseTwo.incRes.getOrDefault(it.incidents),
+                    shipments = phaseTwo.shipRes.getOrDefault(it.shipments),
+                    documentTypes = phaseTwo.docTypesRes.getOrDefault(it.documentTypes),
+                    completeness = phaseTwo.compRes.getOrNull() ?: it.completeness,
+                    threads = phaseTwo.thrRes.getOrDefault(it.threads),
+                    fxRates = phaseTwo.fxRes.getOrDefault(it.fxRates)
                 )
             }
         }
     }
+
+    private data class PhaseOneResult(
+        val dashRes: Result<DashboardSummaryDto>,
+        val reqRes: Result<List<RequestDto>>,
+        val ordRes: Result<List<OrderDto>>,
+        val docRes: Result<List<DocumentDto>>,
+        val payRes: Result<List<PaymentDto>>,
+        val orgRes: Result<com.sinorus.tradelite.core.network.OrganizationListResponseDto>
+    )
+
+    private data class PhaseTwoResult(
+        val catRes: Result<List<ProductDto>>,
+        val incRes: Result<List<IncidentDto>>,
+        val shipRes: Result<List<ShipmentDto>>,
+        val docTypesRes: Result<List<DocumentTypeDto>>,
+        val compRes: Result<DocumentCompletenessDto>,
+        val thrRes: Result<List<MessageThreadDto>>,
+        val fxRes: Result<FxRatesDto>,
+        val offers: List<OfferDto>
+    )
 
     fun selectRequest(requestId: Long) {
         viewModelScope.launch {

@@ -710,13 +710,5 @@ private fun humanizeTrackLocation(raw: String, shipmentNo: String, lang: String)
             else -> if (qty.isNotBlank()) "批次 $shpNo 已发车（$qty 件）" else "批次 $shpNo 已发车"
         }
     }
-    val normalized = pickBilingualMessage(lang, raw).replace(Regex("批次\\s*#(\\d+)")) { m ->
-        val n = m.groupValues[1]
-        when (lang) {
-            "ru" -> "Партия №$n"
-            "en" -> "Batch $n"
-            else -> "第 $n 批"
-        }
-    }
-    return normalized
+    return localizeTrackingLocation(lang, raw)
 }

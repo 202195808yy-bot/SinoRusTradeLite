@@ -28,12 +28,14 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -298,8 +300,20 @@ fun HomeScreen(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { viewModel.refreshAll() }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Outlined.Refresh, contentDescription = "Refresh", tint = BrandBlue, modifier = Modifier.size(20.dp))
+                IconButton(
+                    onClick = { viewModel.refreshAll() },
+                    enabled = !state.isLoading,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    if (state.isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = BrandBlue
+                        )
+                    } else {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh", tint = BrandBlue, modifier = Modifier.size(20.dp))
+                    }
                 }
                 PillBadge(
                     text = cleanRole,
@@ -436,6 +450,46 @@ fun HomeScreen(
             }
         }
 
+        if (state.isLoading) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = BrandBlueSoft,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = BrandBlue
+                        )
+                        Text(
+                            text = pickByLang(
+                                currentLang,
+                                "正在同步工作台数据...",
+                                "Загрузка данных рабочего стола...",
+                                "Syncing workspace data..."
+                            ),
+                            color = BrandBlue,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                        color = BrandBlue,
+                        trackColor = Color.White.copy(alpha = 0.7f)
+                    )
+                }
+            }
+        }
+
         // FR-008 Compact Single-Row KPI Strip powered by live Django GET /api/v1/trade/dashboard/
         val alertTotal = state.dashboard.expiringDocs + state.dashboard.overdueTasks
         val formattedPay = formatCompactCny(state.dashboard.pendingPayments, currentLang)
@@ -562,6 +616,37 @@ fun HomeScreen(
         val filteredTasks = if (effectiveFilter == "all") tasks else tasks.filter { it.category == effectiveFilter }
         val visibleTasks = if (showAllTasks) filteredTasks else filteredTasks.take(5)
 
+        if (visibleTasks.isEmpty() && state.isLoading) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = CardWhite),
+                border = BorderStroke(1.dp, CardBorder)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = BrandBlue
+                    )
+                    Text(
+                        text = pickByLang(
+                            currentLang,
+                            "正在加载待办任务...",
+                            "Загрузка задач...",
+                            "Loading tasks..."
+                        ),
+                        color = TextMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+
         visibleTasks.forEach { task ->
             Card(
                 onClick = { task.onOpen() },
@@ -655,12 +740,36 @@ fun HomeScreen(
                 colors = CardDefaults.cardColors(containerColor = CardWhite),
                 border = BorderStroke(1.dp, CardBorder)
             ) {
-                Text(
-                    text = stringResource(R.string.home_event_empty),
-                    color = TextMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(14.dp)
-                )
+                if (state.isLoading) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = BrandBlue
+                        )
+                        Text(
+                            text = pickByLang(
+                                currentLang,
+                                "正在加载交易动态...",
+                                "Загрузка событий...",
+                                "Loading deal events..."
+                            ),
+                            color = TextMuted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                } else {
+                    Text(
+                        text = stringResource(R.string.home_event_empty),
+                        color = TextMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
             }
         } else {
             val allEvents = mergedEvents

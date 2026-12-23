@@ -19,9 +19,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -64,8 +68,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private fun formatAmountWithCommas(raw: String): String {
+    val num = raw.toDoubleOrNull() ?: return raw
+    return String.format(java.util.Locale.US, "%,.2f", num)
+}
+
 @Composable
-fun PaymentsScreen(viewModel: TradeAppViewModel) {
+fun PaymentsScreen(
+    viewModel: TradeAppViewModel,
+    onBack: () -> Unit = {},
+    onOpenOrderDocs: (Long) -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsState()
     val session by viewModel.sessionFlow.collectAsState()
     val currentLang by LocaleHelper.currentLang.collectAsState()
@@ -73,10 +86,20 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
     val scope = rememberCoroutineScope()
     val roleCode = session?.roleCode ?: ""
     val userCompanyId = session?.companyId
+    val activeOrgName = remember(state.organizations, session, currentLang) {
+        val activeOrg = state.organizations.firstOrNull { it.isActive }
+        if (activeOrg != null) {
+            pickByLang(currentLang, activeOrg.nameCn.ifBlank { activeOrg.nameRu }, activeOrg.nameRu, activeOrg.nameRu)
+        } else {
+            session?.companyName.orEmpty()
+        }
+    }
     var bankRef by remember { mutableStateOf("CIPS-20261216-90421") }
 
-    // Confirmation dialog & optional bank receipt upload state
+    // Confirmation dialogs & optional bank receipt upload state
     var pendingSubmitPayment by remember { mutableStateOf<PaymentDto?>(null) }
+    var pendingConfirmPayment by remember { mutableStateOf<PaymentDto?>(null) }
+    var pendingDisputePayment by remember { mutableStateOf<PaymentDto?>(null) }
     var dialogBankRef by remember { mutableStateOf("") }
     var receiptFileName by remember { mutableStateOf<String?>(null) }
     var receiptBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -112,7 +135,23 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
         }
     }
 
-    val anyCanSubmit = state.payments.any { it.canSubmitPayment } || roleCode in setOf("buyer", "finance", "admin")
+    val filterOrderId = state.selectedPaymentOrderId
+    val filterOrderNumber = filterOrderId?.let { oid ->
+        state.orders.firstOrNull { it.id == oid }?.number
+            ?: state.payments.firstOrNull { it.order == oid }?.orderNumber
+            ?: "#$oid"
+    }
+    val displayedPayments = if (filterOrderId != null) {
+        state.payments.filter { it.order == filterOrderId }
+    } else {
+        state.payments
+    }
+    val primaryStatus = displayedPayments.firstOrNull()?.status?.lowercase()
+    val activeStep = when (primaryStatus) {
+        "confirmed" -> 3
+        "submitted", "partial" -> 2
+        else -> 1
+    }
 
     Column(
         modifier = Modifier
@@ -121,36 +160,81 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Header with back navigation and active company context
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                stringResource(R.string.payments_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = TextMain
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = pickByLang(currentLang, "返回", "Назад", "Back"),
+                        tint = TextMain
+                    )
+                }
+                Column(modifier = Modifier.padding(start = 4.dp)) {
+                    Text(
+                        pickByLang(currentLang, "结算与对账", "Расчёты и сверка", "Settlement & Billing"),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = TextMain
+                    )
+                    if (activeOrgName.isNotBlank()) {
+                        Text(
+                            text = activeOrgName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
 
-        // B2B Two-step workflow explainer banner
+        // Compact 3-step visual settlement progress bar
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = BrandBlueSoft,
+            color = Color.White,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = pickByLang(
-                    currentLang,
-                    "跨境结算流程：① 买方打款后填写 SWIFT/CIPS 流水号并「提交付款凭证」 → ② 卖方收到通知核对流水号 → ③ 卖方财务点击「确认到账核销」完成结清。",
-                    "Порядок расчётов: ① Покупатель указывает SWIFT/CIPS и отправляет платёжное поручение → ② Поставщик видит референс оплаты → ③ Финансист поставщика подтверждает поступление.",
-                    "Settlement flow: 1) Buyer submits SWIFT/CIPS proof → 2) Supplier views payment proof → 3) Supplier Finance confirms bank receipt."
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = BrandBlue,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val steps = listOf(
+                    1 to pickByLang(currentLang, "① 买方打款", "① Оплата", "1. Buyer Pay"),
+                    2 to pickByLang(currentLang, "② 卖方查账", "② Проверка", "2. Verify"),
+                    3 to pickByLang(currentLang, "③ 核销结清", "③ Закрыто", "3. Settled")
+                )
+                steps.forEach { (idx, label) ->
+                    val isDone = activeStep > idx || (activeStep == 3 && idx == 3)
+                    val isCurrent = activeStep == idx && activeStep < 3
+                    val bg = when {
+                        isDone -> StatusGreenSoft
+                        isCurrent -> BrandBlueSoft
+                        else -> Color(0xFFF3F4F6)
+                    }
+                    val fg = when {
+                        isDone -> StatusGreen
+                        isCurrent -> BrandBlue
+                        else -> TextMuted
+                    }
+                    Surface(shape = RoundedCornerShape(999.dp), color = bg) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isCurrent || isDone) FontWeight.SemiBold else FontWeight.Normal,
+                            color = fg,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
         }
 
         state.bannerMessage?.let { msg ->
@@ -182,18 +266,6 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                 )
             }
-        }
-
-        val filterOrderId = state.selectedPaymentOrderId
-        val filterOrderNumber = filterOrderId?.let { oid ->
-            state.orders.firstOrNull { it.id == oid }?.number
-                ?: state.payments.firstOrNull { it.order == oid }?.orderNumber
-                ?: "#$oid"
-        }
-        val displayedPayments = if (filterOrderId != null) {
-            state.payments.filter { it.order == filterOrderId }
-        } else {
-            state.payments
         }
 
         if (filterOrderId != null) {
@@ -235,27 +307,6 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
                     }
                 }
             }
-        }
-
-        if (anyCanSubmit) {
-            OutlinedTextField(
-                value = bankRef,
-                onValueChange = { bankRef = it },
-                label = { Text(stringResource(R.string.pay_bank_ref_label)) },
-                supportingText = {
-                    Text(
-                        pickByLang(
-                            currentLang,
-                            "默认填入示例流水号，可直接修改为实际银行水单编号",
-                            "По умолчанию указан пример; замените на реальный референс банка",
-                            "Prefilled sample ref — edit to your actual bank transfer reference"
-                        ),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
 
         if (displayedPayments.isEmpty()) {
@@ -349,10 +400,17 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
                         PillBadge(text = badgeText, bg = badgeBg, fg = badgeFg)
                     }
 
+                    val receiptDoc = state.documents.firstOrNull {
+                        it.order == pay.order && (
+                            it.fileUrl.contains("bank_receipt_${pay.number}", ignoreCase = true) ||
+                                it.fileUrl.contains("bank_receipt_", ignoreCase = true)
+                            )
+                    }
+                    val receiptDisplayName = receiptDoc?.fileUrl?.substringAfterLast('/')?.ifBlank { receiptDoc.fileUrl }
                     Text(
-                        "${pay.amount} ${pay.currency}",
+                        "${formatAmountWithCommas(pay.amount)} ${pay.currency}",
                         color = BrandBlue,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -406,6 +464,26 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
                                             style = MaterialTheme.typography.labelSmall,
                                             color = TextMuted
                                         )
+                                    }
+                                    if (receiptDoc != null && !receiptDisplayName.isNullOrBlank()) {
+                                        Surface(
+                                            onClick = { onOpenOrderDocs(pay.order) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color.White
+                                        ) {
+                                            Text(
+                                                text = pickByLang(
+                                                    currentLang,
+                                                    "📎 已附银行水单：$receiptDisplayName（点击查看 →）",
+                                                    "📎 Квитанция: $receiptDisplayName (открыть →)",
+                                                    "📎 Receipt: $receiptDisplayName (View →)"
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = BrandBlue,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -516,13 +594,7 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
                         if (canConfirm) {
                             Button(
                                 enabled = !state.isLoading,
-                                onClick = {
-                                    viewModel.confirmPayment(
-                                        pay.id,
-                                        pay.orderNumber ?: "#${pay.order}",
-                                        pay.bankRef?.takeIf { it.isNotBlank() } ?: bankRef
-                                    )
-                                }
+                                onClick = { pendingConfirmPayment = pay }
                             ) {
                                 if (state.isLoading) {
                                     CircularProgressIndicator(
@@ -546,7 +618,7 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
                         if (canDispute) {
                             OutlinedButton(
                                 enabled = !state.isLoading,
-                                onClick = { viewModel.disputePayment(pay.id) }
+                                onClick = { pendingDisputePayment = pay }
                             ) {
                                 Text(
                                     pickByLang(
@@ -737,6 +809,132 @@ fun PaymentsScreen(viewModel: TradeAppViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = { pendingSubmitPayment = null }) {
+                    Text(pickByLang(currentLang, "取消", "Отмена", "Cancel"))
+                }
+            }
+        )
+    }
+
+    // Supplier Finance: confirm bank receipt dialog (prevent accidental settlement)
+    pendingConfirmPayment?.let { targetPay ->
+        val targetSupplier = pickByLang(currentLang, targetPay.supplierCompanyCn.orEmpty(), targetPay.supplierCompanyRu.orEmpty(), targetPay.supplierCompanyRu.orEmpty())
+        AlertDialog(
+            onDismissRequest = { pendingConfirmPayment = null },
+            title = {
+                Text(
+                    pickByLang(currentLang, "确认资金已到账并核销？", "Подтвердить поступление средств?", "Confirm Bank Receipt?"),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = StatusGreenSoft,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "${targetPay.number} · ${targetPay.orderNumber ?: "#${targetPay.order}"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextMain
+                            )
+                            Text(
+                                text = pickByLang(
+                                    currentLang,
+                                    "入账金额：${formatAmountWithCommas(targetPay.amount)} ${targetPay.currency}",
+                                    "Сумма: ${formatAmountWithCommas(targetPay.amount)} ${targetPay.currency}",
+                                    "Amount: ${formatAmountWithCommas(targetPay.amount)} ${targetPay.currency}"
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusGreen
+                            )
+                            Text(
+                                text = pickByLang(currentLang, "收款企业：$targetSupplier", "Получатель: $targetSupplier", "Payee: $targetSupplier"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMain
+                            )
+                            if (!targetPay.bankRef.isNullOrBlank()) {
+                                Text(
+                                    text = pickByLang(currentLang, "核对流水号：${targetPay.bankRef}", "Референс: ${targetPay.bankRef}", "Bank Ref: ${targetPay.bankRef}"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMain
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = pickByLang(
+                            currentLang,
+                            "请确认企业银行账户已实际收到该笔款项。核销后将自动完成订单第 7 阶段（财务结算与归档）并同步通知买方。",
+                            "Убедитесь, что средства фактически зачислены на счёт. После подтверждения заказ автоматически перейдёт в статус «Завершён».",
+                            "Please verify funds have arrived in your bank account. Confirming will complete Stage 7 and close the order."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !state.isLoading,
+                    onClick = {
+                        viewModel.confirmPayment(
+                            targetPay.id,
+                            targetPay.orderNumber ?: "#${targetPay.order}",
+                            targetPay.bankRef?.takeIf { it.isNotBlank() } ?: bankRef
+                        )
+                        pendingConfirmPayment = null
+                    }
+                ) {
+                    Text(pickByLang(currentLang, "确认到账核销", "Подтвердить", "Confirm Receipt"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingConfirmPayment = null }) {
+                    Text(pickByLang(currentLang, "取消", "Отмена", "Cancel"))
+                }
+            }
+        )
+    }
+
+    // Supplier Finance: flag payment as not received / disputed
+    pendingDisputePayment?.let { targetPay ->
+        AlertDialog(
+            onDismissRequest = { pendingDisputePayment = null },
+            title = {
+                Text(
+                    pickByLang(currentLang, "标记为「未到账」？", "Отметить как «Не поступило»?", "Flag as Not Received?"),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = pickByLang(
+                        currentLang,
+                        "确认后，账单 ${targetPay.number}（流水号：${targetPay.bankRef ?: "-"}）将标记为「未到账 · 争议中」，系统会提醒买方核对银行水单并重新提交。",
+                        "Счёт ${targetPay.number} (референс: ${targetPay.bankRef ?: "-"}) будет переведён в статус «Спор», покупатель получит уведомление.",
+                        "Invoice ${targetPay.number} (Ref: ${targetPay.bankRef ?: "-"}) will be marked Disputed and the buyer will be asked to re-verify."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !state.isLoading,
+                    onClick = {
+                        viewModel.disputePayment(targetPay.id)
+                        pendingDisputePayment = null
+                    }
+                ) {
+                    Text(pickByLang(currentLang, "确认标记未到账", "Подтвердить", "Flag Not Received"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDisputePayment = null }) {
                     Text(pickByLang(currentLang, "取消", "Отмена", "Cancel"))
                 }
             }

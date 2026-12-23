@@ -248,3 +248,64 @@ fun localizedIncotermsHint(lang: String, code: String?): String = when (code?.tr
     }
     else -> ""
 }
+
+fun localizeThrowable(lang: String, err: Throwable?, fallback: String): String {
+    val raw = err?.message?.trim().orEmpty()
+    val lower = raw.lowercase()
+    val isZh = lang.startsWith("zh", ignoreCase = true)
+    val isRu = lang.startsWith("ru", ignoreCase = true)
+
+    fun tri(zh: String, ru: String, en: String): String = when {
+        isZh -> zh
+        isRu -> ru
+        else -> en
+    }
+
+    return when {
+        err is java.net.UnknownHostException ||
+            "unable to resolve host" in lower ||
+            "no address associated with hostname" in lower ->
+            tri(
+                "无法解析服务器域名，请检查手机网络、代理设置或「服务器设置」地址",
+                "Не удалось найти адрес сервера. Проверьте интернет, прокси или настройки сервера",
+                "Unable to resolve server host. Please check network, proxy, or Server Settings"
+            )
+        err is java.net.SocketTimeoutException ||
+            "timed out" in lower ||
+            "timeout" in lower ->
+            tri(
+                "服务器连接超时，请检查网络后重试",
+                "Превышено время ожидания сервера. Проверьте сеть и повторите попытку",
+                "Server connection timed out. Please check your network and try again"
+            )
+        err is java.net.ConnectException ||
+            "failed to connect" in lower ||
+            "connection refused" in lower ->
+            tri(
+                "无法连接到服务器，请确认后端服务已启动或检查「服务器设置」",
+                "Не удалось подключиться к серверу. Проверьте адрес в настройках сервера",
+                "Failed to connect to server. Verify the server is running or check Server Settings"
+            )
+        err is javax.net.ssl.SSLException ||
+            "sslhandshake" in lower ||
+            "certpath" in lower ->
+            tri(
+                "安全连接（HTTPS/SSL）失败，请检查系统时间或网络代理",
+                "Ошибка защищённого соединения (HTTPS/SSL). Проверьте время и сеть",
+                "Secure connection (HTTPS/SSL) failed. Check device time or network"
+            )
+        err is java.io.IOException && (
+            "network is unreachable" in lower ||
+                "connection reset" in lower ||
+                "connection abort" in lower ||
+                "broken pipe" in lower
+            ) ->
+            tri(
+                "网络连接中断，请检查手机网络后重试",
+                "Сетевое соединение прервано. Проверьте подключение и повторите",
+                "Network connection interrupted. Please check your network and retry"
+            )
+        raw.isNotBlank() -> pickBilingualMessage(lang, raw)
+        else -> fallback
+    }
+}

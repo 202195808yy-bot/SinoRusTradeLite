@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.data.TradeRepository
-import com.sinorus.tradelite.core.pickByLang
+import com.sinorus.tradelite.core.localizeThrowable
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,8 +33,11 @@ class AuthViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AuthUiState())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
-    private fun localized(zh: String, ru: String, en: String): String =
-        pickByLang(LocaleHelper.currentLang.value, zh, ru, en)
+    private fun localized(zh: String, ru: String, en: String): String = when {
+        LocaleHelper.currentLang.value.startsWith("zh", ignoreCase = true) -> zh
+        LocaleHelper.currentLang.value.startsWith("ru", ignoreCase = true) -> ru
+        else -> en
+    }
 
     fun updateBaseUrl(url: String) {
         repo.setBaseUrl(url)
@@ -58,11 +61,10 @@ class AuthViewModel @Inject constructor(
                     _uiState.update { it.copy(isLoading = false, healthStatus = status) }
                 }
                 .onFailure { err ->
-                    val detail = err.message.orEmpty()
-                    val msg = localized(
-                        zh = "无法连接服务器：$detail",
-                        ru = "Сервер недоступен: $detail",
-                        en = "Server unreachable: $detail"
+                    val msg = localizeThrowable(
+                        LocaleHelper.currentLang.value,
+                        err,
+                        localized("无法连接服务器，请检查网络或服务器地址", "Сервер недоступен", "Server unreachable")
                     )
                     _uiState.update { it.copy(isLoading = false, healthStatus = null, error = msg) }
                 }
@@ -93,7 +95,11 @@ class AuthViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            error = err.message ?: localized("登录失败，请检查账号或密码", "Ошибка входа", "Login failed")
+                            error = localizeThrowable(
+                                LocaleHelper.currentLang.value,
+                                err,
+                                localized("登录失败，请检查账号或密码", "Ошибка входа", "Login failed")
+                            )
                         )
                     }
                 }
@@ -137,7 +143,11 @@ class AuthViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            error = err.message ?: localized("验证码发送失败", "Не удалось отправить код", "OTP request failed")
+                            error = localizeThrowable(
+                                LocaleHelper.currentLang.value,
+                                err,
+                                localized("验证码发送失败", "Не удалось отправить код", "OTP request failed")
+                            )
                         )
                     }
                 }
@@ -168,7 +178,11 @@ class AuthViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            error = err.message ?: localized("验证码校验失败", "Ошибка проверки кода", "OTP verify failed")
+                            error = localizeThrowable(
+                                LocaleHelper.currentLang.value,
+                                err,
+                                localized("验证码校验失败", "Ошибка проверки кода", "OTP verify failed")
+                            )
                         )
                     }
                 }

@@ -71,8 +71,21 @@ fun OrderListScreen(
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("all") }
 
+    fun effectiveStatus(ord: com.sinorus.tradelite.core.network.OrderDto): String {
+        val raw = ord.status.lowercase()
+        if (raw == "created" && (!ord.signedAt.isNullOrBlank() || ord.stages.any { it.status == "completed" })) {
+            return "in_progress"
+        }
+        return raw
+    }
+
     val filteredOrders = state.orders.filter { ord ->
-        val matchesStatus = statusFilter == "all" || ord.status.equals(statusFilter, ignoreCase = true)
+        val eff = effectiveStatus(ord)
+        val matchesStatus = when (statusFilter) {
+            "all" -> true
+            "in_progress" -> eff == "in_progress" || eff == "created"
+            else -> eff == statusFilter
+        }
         val q = searchQuery.trim().lowercase()
         val matchesQuery = q.isEmpty() ||
             ord.number.lowercase().contains(q) ||
@@ -144,7 +157,11 @@ fun OrderListScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             listOf("all", "in_progress", "delivered", "completed").forEach { st ->
-                val count = if (st == "all") state.orders.size else state.orders.count { it.status.equals(st, ignoreCase = true) }
+                val count = when (st) {
+                    "all" -> state.orders.size
+                    "in_progress" -> state.orders.count { effectiveStatus(it) in setOf("in_progress", "created") }
+                    else -> state.orders.count { effectiveStatus(it) == st }
+                }
                 FilterChip(
                     selected = statusFilter == st,
                     onClick = { statusFilter = st },
@@ -200,7 +217,8 @@ fun OrderListScreen(
                     stringResource(R.string.order_supplier_label, supplier)
                 }
                 val openIncidents = state.incidents.count { it.order == ord.id && it.status == "open" }
-                val (badgeBg, badgeFg) = when (ord.status.lowercase()) {
+                val effStatus = effectiveStatus(ord)
+                val (badgeBg, badgeFg) = when (effStatus) {
                     "completed", "delivered" -> StatusGreenSoft to StatusGreen
                     "in_progress" -> BrandBlueSoft to BrandBlue
                     else -> StatusAmberSoft to StatusAmber
@@ -236,7 +254,7 @@ fun OrderListScreen(
                                         fg = StatusRed
                                     )
                                 }
-                                PillBadge(localizedStatus(ord.status), badgeBg, badgeFg)
+                                PillBadge(localizedStatus(effStatus), badgeBg, badgeFg)
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                                     contentDescription = null,

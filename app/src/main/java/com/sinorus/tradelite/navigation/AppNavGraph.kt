@@ -267,7 +267,16 @@ fun AppNavGraph(
                 ScreenSurface { TrackingScreen(viewModel = sharedViewModel, onBack = { navController.popBackStack() }) }
             }
             composable(Routes.PAYMENTS) {
-                ScreenSurface { PaymentsScreen(viewModel = sharedViewModel) }
+                ScreenSurface {
+                    PaymentsScreen(
+                        viewModel = sharedViewModel,
+                        onBack = { navController.popBackStack() },
+                        onOpenOrderDocs = { orderId ->
+                            sharedViewModel.selectDocOrder(orderId)
+                            navController.navigate(Routes.DOCUMENTS) { launchSingleTop = true }
+                        }
+                    )
+                }
             }
             composable(Routes.CHAT) {
                 ScreenSurface { ChatScreen(viewModel = sharedViewModel) }

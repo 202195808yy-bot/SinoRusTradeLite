@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.data.TradeRepository
+import com.sinorus.tradelite.core.localizeThrowable
 import com.sinorus.tradelite.core.database.SyncLogEntity
 import com.sinorus.tradelite.core.network.DashboardSummaryDto
 import com.sinorus.tradelite.core.network.FxRatesDto
@@ -166,6 +167,9 @@ class TradeAppViewModel @Inject constructor(
         else -> zh
     }
 
+    private fun errText(err: Throwable?, fallback: String = tr("网络或服务异常，请稍后重试", "Ошибка сети или сервера", "Network or server error")): String =
+        localizeThrowable(LocaleHelper.currentLang.value, err, fallback)
+
     private fun stageLabel(stageCode: String): String = when (stageCode.uppercase()) {
         "RFQ_CONFIRMED" -> tr("规格确认与签约", "Подтверждение и подписание", "Confirmation & Signing")
         "PRODUCTION" -> tr("生产备货", "Производство", "Production")
@@ -311,7 +315,7 @@ class TradeAppViewModel @Inject constructor(
                 }
                 refreshAll()
             }.onFailure { err ->
-                _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                _uiState.update { it.copy(isLoading = false, errorMessage = errText(err)) }
             }
         }
     }
@@ -325,7 +329,7 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message ?: tr("切换企业失败", "Не удалось сменить организацию", "Switch organization failed")) }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = errText(err, tr("切换企业失败", "Не удалось сменить организацию", "Switch organization failed"))) }
                 }
         }
     }
@@ -359,9 +363,9 @@ class TradeAppViewModel @Inject constructor(
                 }
                 .onFailure { err ->
                     if (err is IllegalArgumentException) {
-                        _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                        _uiState.update { it.copy(isLoading = false, errorMessage = errText(err)) }
                     } else {
-                        _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已存入离线队列（${err.message}）", "Сохранено в офлайн-очередь (${err.message})", "Saved to offline queue (${err.message})")) }
+                        _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已存入离线队列（${errText(err)}）", "Сохранено в офлайн-очередь (${errText(err)})", "Saved to offline queue (${errText(err)})")) }
                         onDone()
                     }
                 }
@@ -396,7 +400,7 @@ class TradeAppViewModel @Inject constructor(
                     onOrderCreated()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = errText(err)) }
                 }
         }
     }
@@ -427,7 +431,7 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = errText(err)) }
                 }
         }
     }
@@ -479,7 +483,7 @@ class TradeAppViewModel @Inject constructor(
                     onSuccess?.invoke()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = errText(err)) }
                 }
         }
     }
@@ -499,7 +503,7 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = errText(err)) }
                 }
         }
     }
@@ -513,7 +517,7 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已加入离线队列：${err.message}", "В офлайн-очереди: ${err.message}", "Queued offline: ${err.message}")) }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已加入离线队列：${errText(err)}", "В офлайн-очереди: ${errText(err)}", "Queued offline: ${errText(err)}")) }
                 }
         }
     }
@@ -536,7 +540,7 @@ class TradeAppViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            errorMessage = err.message ?: tr("第三方运单同步失败", "Ошибка синхронизации трек-номера", "Carrier sync failed")
+                            errorMessage = errText(err, tr("第三方运单同步失败", "Ошибка синхронизации трек-номера", "Carrier sync failed"))
                         )
                     }
                 }
@@ -554,7 +558,7 @@ class TradeAppViewModel @Inject constructor(
                     onDone()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已加入离线队列：${err.message}", "В офлайн-очереди: ${err.message}", "Queued offline: ${err.message}")) }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已加入离线队列：${errText(err)}", "В офлайн-очереди: ${errText(err)}", "Queued offline: ${errText(err)}")) }
                     onDone()
                 }
         }
@@ -609,7 +613,7 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    val msg = err.message ?: tr("上传失败", "Ошибка загрузки", "Upload failed")
+                    val msg = errText(err, tr("上传失败", "Ошибка загрузки", "Upload failed"))
                     if (msg.contains("queued offline", ignoreCase = true)) {
                         _uiState.update { it.copy(isLoading = false, bannerMessage = msg) }
                     } else {
@@ -636,7 +640,7 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = errText(err)) }
                 }
         }
     }
@@ -658,7 +662,7 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message) }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = errText(err)) }
                 }
         }
     }
@@ -686,7 +690,7 @@ class TradeAppViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             lastScanResult = null,
-                            errorMessage = err.message ?: tr("未识别到有效的条码或二维码", "Код не распознан", "Unrecognized barcode or QR")
+                            errorMessage = errText(err, tr("未识别到有效的条码或二维码", "Код не распознан", "Unrecognized barcode or QR"))
                         )
                     }
                 }
@@ -755,7 +759,7 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message ?: tr("提交失败", "Ошибка отправки", "Submit failed")) }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = errText(err, tr("提交失败", "Ошибка отправки", "Submit failed"))) }
                 }
         }
     }
@@ -775,7 +779,7 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message ?: tr("收款确认失败", "Ошибка подтверждения", "Confirmation failed")) }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = errText(err, tr("收款确认失败", "Ошибка подтверждения", "Confirmation failed"))) }
                 }
         }
     }
@@ -795,7 +799,7 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, errorMessage = err.message ?: tr("操作失败", "Ошибка", "Action failed")) }
+                    _uiState.update { it.copy(isLoading = false, errorMessage = errText(err, tr("操作失败", "Ошибка", "Action failed"))) }
                 }
         }
     }
@@ -810,7 +814,7 @@ class TradeAppViewModel @Inject constructor(
                     refreshAll()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已加入离线队列：${err.message}", "В офлайн-очереди: ${err.message}", "Queued offline: ${err.message}")) }
+                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("已加入离线队列：${errText(err)}", "В офлайн-очереди: ${errText(err)}", "Queued offline: ${errText(err)}")) }
                 }
         }
     }
@@ -847,7 +851,7 @@ class TradeAppViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             isOnline = false,
-                            errorMessage = tr("同步失败：${err.message}", "Ошибка синхронизации: ${err.message}", "Sync failed: ${err.message}")
+                            errorMessage = tr("同步失败：${errText(err)}", "Ошибка синхронизации: ${errText(err)}", "Sync failed: ${errText(err)}")
                         )
                     }
                 }

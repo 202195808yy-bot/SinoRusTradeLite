@@ -83,21 +83,104 @@ fun localizedStage(stageCode: String): String = when (stageCode.uppercase()) {
     else -> stageCode
 }
 
+private val HAS_CJK_REGEX = Regex("[\\u4e00-\\u9fff]")
+private val HAS_CYR_REGEX = Regex("[\\u0400-\\u04ff]")
+
+private val EN_ENTITY_GLOSSARY: Map<String, String> = mapOf(
+    // Companies (RU & CN -> EN)
+    "ООО «ВладимирТекстильИмпорт»" to "Vladimir Textile Import LLC",
+    "弗拉基米尔纺织进口有限公司" to "Vladimir Textile Import LLC",
+    "Хэйлунцзян Текстиль" to "Heilongjiang Textile Co., Ltd.",
+    "黑龙江纺织有限公司" to "Heilongjiang Textile Co., Ltd.",
+    "Циндао Хайсы Текстиль Импорт-Экспорт" to "Qingdao Haisi Textile Imp & Exp",
+    "青岛海丝纺织进出口有限公司" to "Qingdao Haisi Textile Imp & Exp",
+    "Лоян Чжунчжоу Прецизионные Подшипники" to "Luoyang Zhongzhou Precision Bearings",
+    "洛阳中轴精密轴承有限公司" to "Luoyang Zhongzhou Precision Bearings",
+    "Иу Хэнтун Товары для Дома" to "Yiwu Hengtong Home Goods Co.",
+    "义乌恒通日用百货有限公司" to "Yiwu Hengtong Home Goods Co.",
+    "Шэньчжэнь Хуачуан Электроникс" to "Shenzhen Huachuang Electronics",
+    "深圳华创电子科技有限公司" to "Shenzhen Huachuang Electronics",
+    "Харбин Прецизионное Машиностроение" to "Harbin Precision Machinery Co.",
+    "哈尔滨精密机电制造有限公司" to "Harbin Precision Machinery Co.",
+    "ООО «ЕвразияТрансЛогистик»" to "EurasiaTransLogistics LLC",
+    "欧亚跨境物流有限公司" to "EurasiaTransLogistics LLC",
+    "Оператор платформы SinoRus TradeLite" to "SinoRus TradeLite Platform Ops",
+    "SinoRus TradeLite 平台运营中心" to "SinoRus TradeLite Platform Ops",
+    // Products (RU & CN -> EN)
+    "Термокружка из стали 316 (500 мл)" to "316 Stainless Vacuum Flask (500ml)",
+    "316不锈钢真空保温杯 500ml" to "316 Stainless Vacuum Flask (500ml)",
+    "Шарикоподшипник радиальный 6205-2RS" to "Deep Groove Ball Bearing 6205-2RS",
+    "深沟球轴承 6205-2RS" to "Deep Groove Ball Bearing 6205-2RS",
+    "Промышленный контроллер PLC-M4" to "Industrial PLC-M4 Controller",
+    "工业控制器 PLC-M4" to "Industrial PLC-M4 Controller",
+    "Гребенной длинноволокнистый хлопок (сорт 1)" to "Combed Long-Staple Cotton (Grade 1)",
+    "精梳长绒棉（一级品）" to "Combed Long-Staple Cotton (Grade 1)",
+    "Гребенной длинноволокнистый хлопок" to "Combed Long-Staple Cotton",
+    "精梳长绒棉" to "Combed Long-Staple Cotton",
+    "Хлопковое волокно, сорт 2" to "Cotton Fiber, Grade 2",
+    "二级棉纤维" to "Cotton Fiber, Grade 2",
+    "Высокопрочная полиэфирная нить 1000D" to "High-Tenacity Polyester Yarn 1000D",
+    "高强涤纶工业长丝 1000D" to "High-Tenacity Polyester Yarn 1000D",
+    "32-битный промышленный ARM MCU" to "32-bit Industrial ARM MCU",
+    "32位工业级 ARM MCU 芯片" to "32-bit Industrial ARM MCU",
+    "Датчик температуры и влажности I2C" to "I2C Temp & Humidity Sensor",
+    "高精度温湿度传感器模组" to "I2C Temp & Humidity Sensor",
+    "Промышленный фотоэлектрический датчик" to "Industrial Photoelectric Sensor",
+    "工业光电接近开关" to "Industrial Photoelectric Sensor",
+    "Конический роликоподшипник 30206" to "Tapered Roller Bearing 30206",
+    "圆锥滚子轴承 30206" to "Tapered Roller Bearing 30206",
+    "Высокоскоростной шпиндель ЧПУ 3.2 кВт" to "High-Speed CNC Spindle 3.2kW",
+    "高速数控电主轴 3.2kW" to "High-Speed CNC Spindle 3.2kW",
+    "Керамические тормозные колодки (тягачи)" to "Ceramic Heavy-Truck Brake Pads",
+    "陶瓷配方重卡刹车片套装" to "Ceramic Heavy-Truck Brake Pads",
+    "Болт шестигранный M12×60 класс 10.9" to "Hex Bolt M12×60 Grade 10.9",
+    "10.9级镀锌六角螺栓 M12×60" to "Hex Bolt M12×60 Grade 10.9",
+    // Document types (RU & CN -> EN)
+    "Коммерческий инвойс" to "Commercial Invoice",
+    "商业发票" to "Commercial Invoice",
+    "Упаковочный лист" to "Packing List",
+    "装箱单" to "Packing List",
+    "Внешнеторговый контракт" to "Foreign Trade Contract",
+    "外贸合同" to "Foreign Trade Contract",
+    "Сертификат происхождения" to "Certificate of Origin",
+    "原产地证书" to "Certificate of Origin",
+    "Сертификат соответствия" to "Certificate of Conformity",
+    "合格证书" to "Certificate of Conformity",
+    "Международная накладная CMR" to "International CMR Waybill",
+    "国际公路运单 CMR" to "International CMR Waybill"
+)
+
+private fun lookupEnglishEntity(vararg candidates: String?): String? {
+    for (c in candidates) {
+        val k = c?.trim().orEmpty()
+        if (k.isEmpty()) continue
+        EN_ENTITY_GLOSSARY[k]?.let { return it }
+    }
+    return null
+}
+
 fun pickByLang(lang: String, cn: String?, ru: String?, fallback: String = "—"): String =
     when {
         lang.startsWith("zh", ignoreCase = true) ->
             cn?.takeIf { it.isNotBlank() } ?: ru?.takeIf { it.isNotBlank() } ?: fallback
-        lang.startsWith("en", ignoreCase = true) ->
-            fallback.takeIf { it.isNotBlank() && it != "—" }
-                ?: ru?.takeIf { it.isNotBlank() }
-                ?: cn?.takeIf { it.isNotBlank() }
-                ?: fallback
+        lang.startsWith("en", ignoreCase = true) -> {
+            val isExplicitEnglish = fallback.isNotBlank() &&
+                fallback != "—" &&
+                !HAS_CYR_REGEX.containsMatchIn(fallback) &&
+                !HAS_CJK_REGEX.containsMatchIn(fallback)
+            if (isExplicitEnglish) {
+                fallback
+            } else {
+                lookupEnglishEntity(ru, cn, fallback)
+                    ?: fallback.takeIf { it.isNotBlank() && it != "—" }
+                    ?: ru?.takeIf { it.isNotBlank() }
+                    ?: cn?.takeIf { it.isNotBlank() }
+                    ?: fallback
+            }
+        }
         else ->
             ru?.takeIf { it.isNotBlank() } ?: cn?.takeIf { it.isNotBlank() } ?: fallback
     }
-
-private val HAS_CJK_REGEX = Regex("[\\u4e00-\\u9fff]")
-private val HAS_CYR_REGEX = Regex("[\\u0400-\\u04ff]")
 
 fun pickTranslatedTitle(
     lang: String,
@@ -107,7 +190,15 @@ fun pickTranslatedTitle(
 ): String {
     val orig = raw?.trim().orEmpty()
     val trans = translated?.trim().orEmpty()
-    if (orig.isEmpty()) return trans.ifEmpty { fallback }
+    if (orig.isEmpty()) {
+        if (lang.startsWith("en", ignoreCase = true)) {
+            lookupEnglishEntity(trans, fallback)?.let { return it }
+        }
+        return trans.ifEmpty { fallback }
+    }
+    if (lang.startsWith("en", ignoreCase = true)) {
+        lookupEnglishEntity(orig, trans)?.let { return it }
+    }
     if (trans.isNotEmpty() && trans != orig) {
         val hasCjk = HAS_CJK_REGEX.containsMatchIn(orig)
         val hasCyr = HAS_CYR_REGEX.containsMatchIn(orig)
@@ -144,6 +235,13 @@ fun localizeTrackingLocation(lang: String, raw: String): String {
             text = text
                 .replace("跨境干线提货", "Забор логистом")
                 .replace("工厂出货交接", "Выдача с фабрики")
+                .replace("后贝加尔斯克口岸", "КПП Забайкальск")
+                .replace("满洲里口岸", "КПП Маньчжурия")
+                .replace("绥芬河口岸", "КПП Суйфэньхэ")
+                .replace("哈尔滨仓", "Склад Харбин")
+                .replace("青岛港", "Порт Циндао")
+                .replace("莫斯科", "Москва")
+                .replace("弗拉基米尔", "Владимир")
                 .replace("中俄铁路", "Ж/Д")
                 .replace("公路汽运", "Авто")
                 .replace("海运", "Море")
@@ -151,22 +249,49 @@ fun localizeTrackingLocation(lang: String, raw: String): String {
                 .replace(Regex("""批次\s*#?(\d+)"""), "Партия $1")
                 .replace(Regex("""第\s*(\d+)\s*批"""), "Партия $1")
                 .replace(Regex("""Партия\s*#(\d+)"""), "Партия $1")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*件"""), "$1 шт.")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*公斤"""), "$1 кг")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*吨"""), "$1 т")
         }
         lang.startsWith("en", ignoreCase = true) -> {
             text = text
+                .replace("Отгрузка партии", "Batch dispatched")
                 .replace("跨境干线提货", "Carrier pickup")
                 .replace("工厂出货交接", "Factory handoff")
+                .replace("后贝加尔斯克口岸", "Zabaikalsk Border")
+                .replace("Забайкальск", "Zabaikalsk")
+                .replace("满洲里口岸", "Manzhouli Border")
+                .replace("Маньчжурия", "Manzhouli")
+                .replace("绥芬河口岸", "Suifenhe Border")
+                .replace("Суйфэньхэ", "Suifenhe")
+                .replace("哈尔滨仓", "Harbin Warehouse")
+                .replace("Харбин", "Harbin")
+                .replace("青岛港", "Qingdao Port")
+                .replace("Циндао", "Qingdao")
+                .replace("莫斯科", "Moscow")
+                .replace("Москва", "Moscow")
+                .replace("弗拉基米尔", "Vladimir")
+                .replace("Владимир", "Vladimir")
                 .replace("中俄铁路", "Rail")
                 .replace("公路汽运", "Truck")
                 .replace("海运", "Sea")
                 .replace("空运", "Air")
                 .replace(Regex("""批次\s*#?(\d+)"""), "Batch $1")
                 .replace(Regex("""第\s*(\d+)\s*批"""), "Batch $1")
+                .replace(Regex("""Партия\s*#?(\d+)"""), "Batch $1")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*(?:件|шт\.?)"""), "$1 pcs")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*(?:公斤|кг)"""), "$1 kg")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*(?:吨|т)"""), "$1 t")
         }
         else -> {
             text = text
                 .replace("Отгрузка партии", "已发运批次")
+                .replace("КПП Забайкальск", "后贝加尔斯克口岸")
+                .replace("КПП Маньчжурия", "满洲里口岸")
+                .replace("КПП Суйфэньхэ", "绥芬河口岸")
                 .replace(Regex("""批次\s*#(\d+)"""), "第 $1 批")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*шт\.?"""), "$1 件")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*кг"""), "$1 公斤")
         }
     }
     return text

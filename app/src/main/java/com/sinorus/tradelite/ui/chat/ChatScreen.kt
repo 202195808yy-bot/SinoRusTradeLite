@@ -50,8 +50,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
@@ -79,10 +83,13 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
     val currentUserId = session?.userId ?: -1L
     val roleCode = session?.roleCode?.lowercase().orEmpty()
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     var selectedThreadId by remember { mutableStateOf<Long?>(null) }
     var threadMenuExpanded by remember { mutableStateOf(false) }
     var showTranslations by remember { mutableStateOf(true) }
-    var draft by remember { mutableStateOf("") }
+    var draft by remember { mutableStateOf(TextFieldValue("")) }
 
     val preferredOrderId = state.selectedDocOrderId ?: state.selectedOrderId
     val thread = remember(state.threads, selectedThreadId, preferredOrderId) {
@@ -333,7 +340,9 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
                             shape = RoundedCornerShape(14.dp),
                             color = PageBg,
                             border = BorderStroke(1.dp, CardBorder),
-                            modifier = Modifier.clickable { draft = phrase }
+                            modifier = Modifier.clickable {
+                                draft = TextFieldValue(text = phrase, selection = TextRange(phrase.length))
+                            }
                         ) {
                             Text(
                                 text = phrase,
@@ -367,18 +376,20 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
                         maxLines = 3
                     )
                     Button(
-                        enabled = draft.isNotBlank() && !state.isLoading && thread != null,
+                        enabled = draft.text.isNotBlank() && !state.isLoading && thread != null,
                         onClick = {
-                            val text = draft.trim()
+                            val text = draft.text.trim()
                             if (text.isNotEmpty() && thread != null) {
                                 val hasCjk = text.any { it.code in 0x4E00..0x9FFF }
+                                draft = TextFieldValue("")
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
                                 viewModel.sendMessage(
                                     threadId = thread.id,
                                     text = text,
                                     srcLang = if (hasCjk) "zh-CN" else "ru-RU",
                                     dstLang = if (hasCjk) "ru-RU" else "zh-CN"
                                 )
-                                draft = ""
                             }
                         },
                         shape = RoundedCornerShape(22.dp),

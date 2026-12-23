@@ -857,8 +857,12 @@ private fun formatShortEventTime(raw: String): String {
 }
 
 private fun humanizeFeedTitle(rawTitle: String, lang: String): String {
-    if (lang == "zh" && rawTitle.contains("влагозащитная обмотка")) {
-        return "异常事件（包装核查）：后贝加尔斯克口岸过境前需对 3 号托盘增加防潮缠膜加固"
+    if (rawTitle.contains("влагозащитная обмотка")) {
+        return when {
+            lang.startsWith("zh", ignoreCase = true) -> "异常事件（包装核查）：后贝加尔斯克口岸过境前需对 3 号托盘增加防潮缠膜加固"
+            lang.startsWith("en", ignoreCase = true) -> "Incident (Packaging): Moisture-proof wrap needed for Pallet #3 before Zabaikalsk transit"
+            else -> rawTitle
+        }
     }
     if (rawTitle.contains("EAN/QR:") || (rawTitle.contains("fn=") && rawTitle.contains("s="))) {
         val batch = Regex("PL-\\d{4}-\\d+").find(rawTitle)?.value

@@ -796,7 +796,8 @@ fun OrderDetailScreen(
                                     }
                                     val qtyAndDoc = buildList {
                                         if (shp.shippedQty.isNotBlank()) {
-                                            add(pickByLang(currentLang, "实发：${shp.shippedQty}", "Кол-во: ${shp.shippedQty}", "Qty: ${shp.shippedQty}"))
+                                            val cleanQty = localizeTrackingLocation(currentLang, shp.shippedQty)
+                                            add(pickByLang(currentLang, "实发：$cleanQty", "Кол-во: $cleanQty", "Qty: $cleanQty"))
                                         }
                                         if (shp.docRef.isNotBlank()) {
                                             add(pickByLang(currentLang, "单证/箱唛：${shp.docRef}", "Док/Маркировка: ${shp.docRef}", "Doc/Mark: ${shp.docRef}"))
@@ -1284,7 +1285,10 @@ internal fun formatOrderAmount(raw: String, currency: String): String {
 private fun localizeOrderCarrier(raw: String?, lang: String, cnFallback: String? = null): String {
     val name = raw?.trim().orEmpty()
     if (name.isBlank()) return "—"
-    if (lang == "zh") {
+    if (lang.startsWith("en", ignoreCase = true)) {
+        return pickByLang("en", cnFallback, name, name)
+    }
+    if (lang.startsWith("zh", ignoreCase = true)) {
         if (!cnFallback.isNullOrBlank()) return cnFallback
         if (name.contains("ЕвразияТрансЛогистик")) return "欧亚跨境物流有限公司"
         if (name.contains("Хэйлунцзян")) return "黑龙江纺织有限公司"
@@ -1293,14 +1297,17 @@ private fun localizeOrderCarrier(raw: String?, lang: String, cnFallback: String?
         if (name.contains("Харбин")) return "哈尔滨精密机电有限公司"
         if (name.contains("Владимир")) return "弗拉基米尔纺织进口有限公司"
     }
-    if (lang == "en" && name.contains("ЕвразияТрансЛогистик")) return "EurasiaTransLogistics LLC"
     return name
 }
 
 private fun localizeIncidentDesc(raw: String, lang: String): String {
     val picked = pickBilingualMessage(lang, raw)
-    if (lang == "zh" && picked.contains("Забайкальск") && picked.contains("поддон")) {
-        return "后贝加尔斯克口岸过境前需对 3 号托盘增加防潮缠膜加固"
+    if (picked.contains("Забайкальск") && picked.contains("поддон")) {
+        return when {
+            lang.startsWith("zh", ignoreCase = true) -> "后贝加尔斯克口岸过境前需对 3 号托盘增加防潮缠膜加固"
+            lang.startsWith("en", ignoreCase = true) -> "Moisture-proof wrap needed for Pallet #3 before Zabaikalsk transit"
+            else -> picked
+        }
     }
     return picked
 }

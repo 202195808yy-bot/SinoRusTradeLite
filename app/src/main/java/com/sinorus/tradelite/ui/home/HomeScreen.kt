@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -92,6 +94,7 @@ private data class HomeTaskItem(
     val onOpen: () -> Unit
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     viewModel: TradeAppViewModel,
@@ -112,7 +115,6 @@ fun HomeScreen(
 
     val roleCode = session?.roleCode ?: "buyer"
     val canCommercial = roleCode in setOf("buyer", "supplier", "finance", "admin")
-    val canFinance = roleCode in setOf("finance", "admin")
 
     val openRfqs = if (roleCode in setOf("buyer", "supplier", "admin")) {
         state.requests.filter { it.status != "confirmed" }
@@ -121,9 +123,19 @@ fun HomeScreen(
     val pendingDocs = if (roleCode in setOf("buyer", "supplier", "logistics", "customs", "admin")) {
         state.documents.filter { it.status !in setOf("verified", "rejected") }
     } else emptyList()
-    val pendingPays = if (canFinance) {
-        state.payments.filter { it.status !in setOf("confirmed", "cancelled") }
-    } else emptyList()
+    // UC-10 / FM2: Actionable payment tasks scoped by RBAC (buyer submits payment, finance confirms receipt)
+    val pendingPays = when (roleCode) {
+        "admin" -> state.payments.filter { it.status !in setOf("confirmed", "cancelled") }
+        "buyer" -> state.payments.filter {
+            it.status !in setOf("confirmed", "cancelled") &&
+                (it.canSubmitPayment || it.status in setOf("pending", "partial", "disputed"))
+        }
+        "finance" -> state.payments.filter {
+            it.status !in setOf("confirmed", "cancelled") &&
+                (it.canConfirmReceipt || it.canSubmitPayment)
+        }
+        else -> emptyList()
+    }
 
     // FR-009: Role-scoped tasks sorted chronologically by deadline (1:1 with KPI count)
     val rfqTag = pickByLang(currentLang, "询报价", "Запрос", "RFQ")
@@ -514,22 +526,29 @@ fun HomeScreen(
             )
         }
 
+        val rfqChipLabel = pickByLang(currentLang, "询价", "RFQ", "RFQ")
+        val orderChipLabel = pickByLang(currentLang, "订单", "Заказы", "Orders")
+        val docChipLabel = pickByLang(currentLang, "单证", "Док.", "Docs")
+        val payChipLabel = pickByLang(currentLang, "结算", "Оплата", "Pay")
         val taskCategories = listOf(
             "all" to pickByLang(currentLang, "全部 (${tasks.size})", "Все (${tasks.size})", "All (${tasks.size})"),
-            "rfq" to "$rfqTag (${tasks.count { it.category == "rfq" }})",
-            "order" to "$orderTag (${tasks.count { it.category == "order" }})",
-            "doc" to "$docTag (${tasks.count { it.category == "doc" }})",
-            "pay" to "$payTag (${tasks.count { it.category == "pay" }})"
+            "rfq" to "$rfqChipLabel (${tasks.count { it.category == "rfq" }})",
+            "order" to "$orderChipLabel (${tasks.count { it.category == "order" }})",
+            "doc" to "$docChipLabel (${tasks.count { it.category == "doc" }})",
+            "pay" to "$payChipLabel (${tasks.count { it.category == "pay" }})"
         ).filter { (key, _) -> key == "all" || tasks.any { it.category == key } }
 
+        val effectiveFilter = if (taskCategories.any { it.first == taskFilter }) taskFilter else "all"
+
         if (taskCategories.size > 2) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 taskCategories.forEach { (key, label) ->
                     FilterChip(
-                        selected = taskFilter == key,
+                        selected = effectiveFilter == key,
                         onClick = {
                             taskFilter = key
                             showAllTasks = false
@@ -540,7 +559,7 @@ fun HomeScreen(
             }
         }
 
-        val filteredTasks = if (taskFilter == "all") tasks else tasks.filter { it.category == taskFilter }
+        val filteredTasks = if (effectiveFilter == "all") tasks else tasks.filter { it.category == effectiveFilter }
         val visibleTasks = if (showAllTasks) filteredTasks else filteredTasks.take(5)
 
         visibleTasks.forEach { task ->

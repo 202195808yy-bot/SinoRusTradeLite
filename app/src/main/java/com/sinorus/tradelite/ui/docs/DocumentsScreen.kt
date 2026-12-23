@@ -162,6 +162,13 @@ private fun uploadHintForRole(roleCode: String, lang: String): String = when (ro
     )
 }
 
+private data class CompletenessBanner(
+    val bg: androidx.compose.ui.graphics.Color,
+    val fg: androidx.compose.ui.graphics.Color,
+    val text: String,
+    val showRemind: Boolean
+)
+
 @Composable
 fun DocumentsScreen(
     viewModel: TradeAppViewModel,
@@ -786,6 +793,20 @@ fun DocumentsScreen(
 
                 1 -> {
                     val comp = state.completeness
+                    val compItems = comp?.items ?: emptyList()
+                    val orderDocsMap = state.documents
+                        .filter { state.orders.isEmpty() || it.order == activeOrderId }
+                        .associateBy { it.type }
+                    val myMissingCount = compItems.count {
+                        it.isRequired && (it.status == "missing" || it.status == "rejected") &&
+                            canRoleUploadDocType(roleCode, it.code)
+                    }
+                    val partnerMissingCount = compItems.count {
+                        it.isRequired && (it.status == "missing" || it.status == "rejected") &&
+                            !canRoleUploadDocType(roleCode, it.code)
+                    }
+                    val pendingVerifyCount = compItems.count { it.status == "uploaded" }
+
                     CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(16.dp),
@@ -829,19 +850,115 @@ fun DocumentsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextMuted
                             )
+
+                            // Role-scoped responsibility banner (eliminates buyer confusion & dead-end UX)
+                            val banner = when {
+                                (comp?.missingCount ?: 0) == 0 && pendingVerifyCount == 0 -> CompletenessBanner(
+                                    StatusGreenSoft,
+                                    StatusGreen,
+                                    pickByLang(lang, "全部必传单证已齐套并核验通过", "Все обязательные документы загружены и проверены", "All required documents uploaded & verified"),
+                                    false
+                                )
+                                canVerify && pendingVerifyCount > 0 -> CompletenessBanner(
+                                    StatusAmberSoft,
+                                    StatusAmber,
+                                    pickByLang(lang, "当前有 $pendingVerifyCount 份已传单证待您核验", "Ожидают вашей проверки: $pendingVerifyCount док.", "$pendingVerifyCount uploaded doc(s) awaiting your verification"),
+                                    false
+                                )
+                                myMissingCount > 0 -> CompletenessBanner(
+                                    StatusRedSoft,
+                                    StatusRed,
+                                    pickByLang(lang, "您负责的必传单证还有 $myMissingCount 项待上传", "Вам необходимо загрузить обязательных док.: $myMissingCount", "You have $myMissingCount required doc(s) to upload"),
+                                    false
+                                )
+                                partnerMissingCount > 0 -> CompletenessBanner(
+                                    BrandBlueSoft,
+                                    BrandBlue,
+                                    pickByLang(
+                                        lang,
+                                        "您负责的单证已提交，其余 $partnerMissingCount 项待合作方上传",
+                                        "Ваши документы поданы; ещё $partnerMissingCount ожидаются от контрагента",
+                                        "Your docs are submitted; $partnerMissingCount pending from partner"
+                                    ),
+                                    roleCode in setOf("buyer", "supplier", "logistics", "customs")
+                                )
+                                else -> CompletenessBanner(
+                                    StatusAmberSoft,
+                                    StatusAmber,
+                                    pickByLang(lang, "必传单证已齐套，等待报关代理核验", "Комплект собран, ожидается проверка брокера", "All required docs uploaded, awaiting customs review"),
+                                    false
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = banner.bg,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = banner.text,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = banner.fg,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (banner.showRemind) {
+                                        TextButton(
+                                            onClick = { onNavigate(Routes.CHAT) },
+                                            modifier = Modifier.padding(start = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = pickByLang(lang, "催办 →", "Напомнить →", "Remind →"),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = BrandBlue,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    (comp?.items ?: emptyList()).forEach { item ->
-                        val isMissingReq = item.isRequired && item.status == "missing"
-                        val cardBg = if (isMissingReq) StatusRedSoft else CardWhite
-                        val cardBorder = if (isMissingReq) StatusRedBorder else CardBorder
+                    compItems.forEach { item ->
+                        val isMissingOrRejected = item.status == "missing" || item.status == "rejected"
+                        val canUploadThis = canRoleUploadDocType(roleCode, item.code)
+                        val isActionRequiredByMe = item.isRequired && isMissingOrRejected && canUploadThis
+                        val matchedDoc = orderDocsMap[item.docTypeId]
+                        val cardBg = if (isActionRequiredByMe) StatusRedSoft else CardWhite
+                        val cardBorder = when {
+                            isActionRequiredByMe -> StatusRedBorder
+                            matchedDoc?.isExpired == true -> StatusRedBorder
+                            else -> CardBorder
+                        }
                         val title = resolveDocTypeName(lang, item.nameCn, item.nameRu, item.code)
                         val (stLabel, stBg, stFg) = when (item.status) {
                             "verified" -> Triple(stringResource(R.string.fm5_status_verified), StatusGreenSoft, StatusGreen)
                             "uploaded" -> Triple(stringResource(R.string.fm5_status_uploaded), StatusAmberSoft, StatusAmber)
                             "rejected" -> Triple(stringResource(R.string.fm5_status_rejected), StatusRedSoft, StatusRed)
-                            else -> Triple(stringResource(R.string.fm5_status_missing), StatusRedSoft, StatusRed)
+                            else -> if (canUploadThis) {
+                                Triple(stringResource(R.string.fm5_status_missing), StatusRedSoft, StatusRed)
+                            } else {
+                                Triple(
+                                    pickByLang(lang, "待对方上传", "Ожидается", "Pending partner"),
+                                    StatusAmberSoft,
+                                    StatusAmber
+                                )
+                            }
+                        }
+                        val subHint = when (item.status) {
+                            "uploaded" -> pickByLang(lang, "待报关代理核验", "Ожидает проверки брокера", "Awaiting customs verification")
+                            "verified" -> matchedDoc?.verifiedByName?.takeIf { it.isNotBlank() }?.let {
+                                pickByLang(lang, "核验人：$it", "Проверил: $it", "Verified by $it")
+                            } ?: pickByLang(lang, "已通过报关核验", "Проверка пройдена", "Customs verified")
+                            else -> if (!canUploadThis) ownerLabelForDocType(item.code, lang) else ""
                         }
 
                         Card(
@@ -859,7 +976,7 @@ fun DocumentsScreen(
                             ) {
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -878,11 +995,44 @@ fun DocumentsScreen(
                                             fg = if (item.isRequired) BrandBlue else TextMuted
                                         )
                                     }
-                                    PillBadge(text = stLabel, bg = stBg, fg = stFg)
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        PillBadge(text = stLabel, bg = stBg, fg = stFg)
+                                        // TC-05: Highlight expired or expiring-soon certificates directly in completeness check
+                                        if (matchedDoc?.isExpired == true) {
+                                            PillBadge(
+                                                text = pickByLang(lang, "已过期", "Просрочен", "Expired"),
+                                                bg = StatusRedSoft,
+                                                fg = StatusRed
+                                            )
+                                        } else if (matchedDoc?.isExpiringSoon == true && matchedDoc.daysUntilExpiry != null) {
+                                            PillBadge(
+                                                text = pickByLang(
+                                                    lang,
+                                                    "剩 ${matchedDoc.daysUntilExpiry} 天",
+                                                    "Истекает: ${matchedDoc.daysUntilExpiry} дн.",
+                                                    "${matchedDoc.daysUntilExpiry}d left"
+                                                ),
+                                                bg = StatusAmberSoft,
+                                                fg = StatusAmber
+                                            )
+                                        }
+                                    }
+                                    if (subHint.isNotBlank()) {
+                                        Text(
+                                            text = subHint,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextMuted
+                                        )
+                                    }
                                 }
 
-                                if (item.status == "missing" || item.status == "rejected") {
-                                    if (canRoleUploadDocType(roleCode, item.code)) {
+                                Spacer(Modifier.width(8.dp))
+
+                                when {
+                                    isMissingOrRejected && canUploadThis -> {
                                         Button(
                                             onClick = {
                                                 selectedDocTypeId = item.docTypeId
@@ -891,14 +1041,57 @@ fun DocumentsScreen(
                                             shape = RoundedCornerShape(10.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
                                         ) {
-                                            Text(stringResource(R.string.fm5_upload_missing_btn))
+                                            Text(
+                                                text = stringResource(R.string.fm5_upload_missing_btn),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
                                         }
-                                    } else {
-                                        Text(
-                                            text = ownerLabelForDocType(item.code, lang),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextMuted
-                                        )
+                                    }
+                                    isMissingOrRejected && !canUploadThis -> {
+                                        OutlinedButton(
+                                            onClick = { onNavigate(Routes.CHAT) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, BrandBlueBorder)
+                                        ) {
+                                            Text(
+                                                text = pickByLang(lang, "催办", "Напомнить", "Remind"),
+                                                color = BrandBlue,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                    matchedDoc != null -> {
+                                        OutlinedButton(
+                                            onClick = {
+                                                previewDoc = matchedDoc
+                                                previewBitmap = null
+                                                previewLoading = true
+                                                scope.launch {
+                                                    val (bmp, cached) = loadOrCacheDocImage(
+                                                        context = context,
+                                                        doc = matchedDoc,
+                                                        baseUrl = baseUrl,
+                                                        token = session?.accessToken
+                                                    )
+                                                    previewBitmap = bmp
+                                                    previewCachedLocally = cached
+                                                    previewLoading = false
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, CardBorder)
+                                        ) {
+                                            Text(
+                                                text = pickByLang(lang, "查看", "Открыть", "View"),
+                                                color = TextMain,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
                             }

@@ -4,10 +4,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +65,7 @@ import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.ui.TradeAppViewModel
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsAdminScreen(
     viewModel: TradeAppViewModel,
@@ -288,9 +290,10 @@ fun SettingsAdminScreen(
                     }
                     if (state.permissions.isNotEmpty()) {
                         Text(stringResource(R.string.org_active_permissions), style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             state.permissions.forEach { perm ->
                                 PillBadge(localizePermission(perm, currentLang), BrandBlueSoft, BrandBlue)
@@ -304,7 +307,11 @@ fun SettingsAdminScreen(
         // Language switcher card
         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.settings_lang_title), fontWeight = FontWeight.SemiBold, color = TextMain)
+                Text(
+                    text = pickByLang(currentLang, "界面语言", "Язык интерфейса", "Interface Language"),
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextMain
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     languages.forEach { (code, label) ->
                         FilterChip(

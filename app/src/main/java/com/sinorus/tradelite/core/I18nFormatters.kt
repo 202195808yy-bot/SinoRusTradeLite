@@ -36,6 +36,21 @@ fun localizedStatus(status: String?): String = when (status?.lowercase()) {
     "open" -> stringResource(R.string.status_open)
     "quoted" -> stringResource(R.string.status_quoted)
     "accepted" -> stringResource(R.string.status_accepted)
+    "shipped" -> when {
+        LocaleHelper.currentLang.value.startsWith("zh", ignoreCase = true) -> "已发运"
+        LocaleHelper.currentLang.value.startsWith("ru", ignoreCase = true) -> "Отгружен"
+        else -> "Shipped"
+    }
+    "customs" -> when {
+        LocaleHelper.currentLang.value.startsWith("zh", ignoreCase = true) -> "清关中"
+        LocaleHelper.currentLang.value.startsWith("ru", ignoreCase = true) -> "Таможня"
+        else -> "Customs"
+    }
+    "disputed" -> when {
+        LocaleHelper.currentLang.value.startsWith("zh", ignoreCase = true) -> "争议中"
+        LocaleHelper.currentLang.value.startsWith("ru", ignoreCase = true) -> "Спор"
+        else -> "Disputed"
+    }
     else -> status ?: "—"
 }
 
@@ -69,9 +84,16 @@ fun localizedStage(stageCode: String): String = when (stageCode.uppercase()) {
 }
 
 fun pickByLang(lang: String, cn: String?, ru: String?, fallback: String = "—"): String =
-    when (lang) {
-        "zh" -> cn?.takeIf { it.isNotBlank() } ?: ru?.takeIf { it.isNotBlank() } ?: fallback
-        else -> ru?.takeIf { it.isNotBlank() } ?: cn?.takeIf { it.isNotBlank() } ?: fallback
+    when {
+        lang.startsWith("zh", ignoreCase = true) ->
+            cn?.takeIf { it.isNotBlank() } ?: ru?.takeIf { it.isNotBlank() } ?: fallback
+        lang.startsWith("en", ignoreCase = true) ->
+            fallback.takeIf { it.isNotBlank() && it != "—" }
+                ?: ru?.takeIf { it.isNotBlank() }
+                ?: cn?.takeIf { it.isNotBlank() }
+                ?: fallback
+        else ->
+            ru?.takeIf { it.isNotBlank() } ?: cn?.takeIf { it.isNotBlank() } ?: fallback
     }
 
 private val HAS_CJK_REGEX = Regex("[\\u4e00-\\u9fff]")

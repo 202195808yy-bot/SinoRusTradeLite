@@ -73,19 +73,21 @@ fun OrderListScreen(
 
     fun effectiveStatus(ord: com.sinorus.tradelite.core.network.OrderDto): String {
         val raw = ord.status.lowercase()
-        if (raw == "created" && (!ord.signedAt.isNullOrBlank() || ord.stages.any { it.status == "completed" })) {
-            return "in_progress"
+        if (raw == "cancelled" || raw == "disputed" || raw == "completed") return raw
+        val doneCodes = ord.stages.filter { it.status.equals("completed", ignoreCase = true) }.map { it.stageCode.uppercase() }.toSet()
+        return when {
+            (ord.stages.isNotEmpty() && doneCodes.size == ord.stages.size) || "SETTLED" in doneCodes -> "completed"
+            "DELIVERED" in doneCodes -> "delivered"
+            "CUSTOMS" in doneCodes -> "customs"
+            "DISPATCHED" in doneCodes -> "shipped"
+            !ord.signedAt.isNullOrBlank() || doneCodes.isNotEmpty() -> "in_progress"
+            else -> raw.ifBlank { "created" }
         }
-        return raw
     }
 
     val filteredOrders = state.orders.filter { ord ->
         val eff = effectiveStatus(ord)
-        val matchesStatus = when (statusFilter) {
-            "all" -> true
-            "in_progress" -> eff == "in_progress" || eff == "created"
-            else -> eff == statusFilter
-        }
+        val matchesStatus = statusFilter == "all" || eff == statusFilter
         val q = searchQuery.trim().lowercase()
         val matchesQuery = q.isEmpty() ||
             ord.number.lowercase().contains(q) ||
@@ -156,12 +158,13 @@ fun OrderListScreen(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("all", "in_progress", "delivered", "completed").forEach { st ->
-                val count = when (st) {
-                    "all" -> state.orders.size
-                    "in_progress" -> state.orders.count { effectiveStatus(it) in setOf("in_progress", "created") }
-                    else -> state.orders.count { effectiveStatus(it) == st }
-                }
+            val filterStates = buildList {
+                addAll(listOf("all", "created", "in_progress", "shipped", "customs", "delivered", "completed"))
+                if (state.orders.any { effectiveStatus(it) == "disputed" }) add("disputed")
+                if (state.orders.any { effectiveStatus(it) == "cancelled" }) add("cancelled")
+            }
+            filterStates.forEach { st ->
+                val count = if (st == "all") state.orders.size else state.orders.count { effectiveStatus(it) == st }
                 FilterChip(
                     selected = statusFilter == st,
                     onClick = { statusFilter = st },
@@ -220,7 +223,8 @@ fun OrderListScreen(
                 val effStatus = effectiveStatus(ord)
                 val (badgeBg, badgeFg) = when (effStatus) {
                     "completed", "delivered" -> StatusGreenSoft to StatusGreen
-                    "in_progress" -> BrandBlueSoft to BrandBlue
+                    "in_progress", "shipped", "customs" -> BrandBlueSoft to BrandBlue
+                    "disputed", "cancelled" -> StatusRedSoft to StatusRed
                     else -> StatusAmberSoft to StatusAmber
                 }
 

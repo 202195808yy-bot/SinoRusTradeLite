@@ -77,14 +77,18 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
     val session by viewModel.sessionFlow.collectAsState()
     val lang by LocaleHelper.currentLang.collectAsState()
     val currentUserId = session?.userId ?: -1L
+    val roleCode = session?.roleCode?.lowercase().orEmpty()
 
     var selectedThreadId by remember { mutableStateOf<Long?>(null) }
     var threadMenuExpanded by remember { mutableStateOf(false) }
     var showTranslations by remember { mutableStateOf(true) }
     var draft by remember { mutableStateOf("") }
 
-    val thread = remember(state.threads, selectedThreadId) {
-        state.threads.firstOrNull { it.id == selectedThreadId } ?: state.threads.firstOrNull()
+    val preferredOrderId = state.selectedDocOrderId ?: state.selectedOrderId
+    val thread = remember(state.threads, selectedThreadId, preferredOrderId) {
+        state.threads.firstOrNull { it.id == selectedThreadId }
+            ?: preferredOrderId?.let { oid -> state.threads.firstOrNull { it.order == oid } }
+            ?: state.threads.firstOrNull()
     }
     val msgs = thread?.messages.orEmpty()
     val listState = rememberLazyListState()
@@ -99,27 +103,9 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
         ?: thread?.subject?.substringAfterLast(" ")
         ?: "—"
 
-    val quickPhrases = remember(lang) {
-        when (lang) {
-            "zh" -> listOf(
-                "货物已装车发运",
-                "请核对商业发票和装箱单",
-                "货已到达口岸，正在清关",
-                "已收到款项，感谢合作"
-            )
-            "ru" -> listOf(
-                "Груз упакован и отгружен",
-                "Проверьте инвойс и упаковочный лист",
-                "Груз на границе, идёт таможня",
-                "Оплата получена, спасибо"
-            )
-            else -> listOf(
-                "Shipment dispatched",
-                "Please check invoice & packing list",
-                "Arrived at customs border",
-                "Payment received, thank you"
-            )
-        }
+    // Role-scoped quick phrases (RBAC-aligned with FM8 / UC-11)
+    val quickPhrases = remember(lang, roleCode) {
+        roleQuickPhrases(roleCode, lang)
     }
 
     Column(
@@ -154,7 +140,7 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = pickByLang(lang, "订单 $orderCode · 中俄实时互译", "Заказ $orderCode · Автоперевод RU↔ZH", "Order $orderCode · Auto RU↔ZH"),
+                            text = pickByLang(lang, "订单 $orderCode · RU↔ZH", "Заказ $orderCode · RU↔ZH", "Order $orderCode · RU↔ZH"),
                             style = MaterialTheme.typography.labelSmall,
                             color = TextMuted,
                             maxLines = 1,
@@ -421,9 +407,8 @@ private fun ChatBubbleItem(
     val senderLabel = msg.senderName?.takeIf { it.isNotBlank() } ?: "User #${msg.sender}"
     val timeLabel = formatChatTime(msg.createdAt)
     val transLabel = pickByLang(lang, "译文", "Перевод", "Trans")
-    val hasTranslation = showTranslation &&
-        !msg.bodyTranslated.isNullOrBlank() &&
-        msg.bodyTranslated.trim() != msg.bodyOriginal.trim()
+    val displayTranslation = if (showTranslation) resolveDisplayTranslation(msg) else null
+    val hasTranslation = !displayTranslation.isNullOrBlank()
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -500,7 +485,7 @@ private fun ChatBubbleItem(
                             color = if (isMine) Color.White.copy(alpha = 0.25f) else CardBorder
                         )
                         Text(
-                            text = "$transLabel · ${msg.bodyTranslated}",
+                            text = "$transLabel · $displayTranslation",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isMine) Color.White.copy(alpha = 0.9f) else TextMuted
                         )
@@ -508,6 +493,132 @@ private fun ChatBubbleItem(
                 }
             }
         }
+    }
+}
+
+private val LOCAL_PHRASE_FALLBACK = mapOf(
+    "货物已装车发运" to "Груз загружен и отгружен",
+    "货物已打包发运" to "Груз упакован и отгружен",
+    "请核对商业发票和装箱单" to "Проверьте инвойс и упаковочный лист",
+    "请补传商业发票和装箱单" to "Просим загрузить инвойс и упаковочный лист",
+    "请确认当前发运进度" to "Уточните статус отгрузки, пожалуйста",
+    "付款水单已提交，请查账确认" to "Платёжное поручение отправлено, просим проверить",
+    "货物已签收无误" to "Груз получен, претензий нет",
+    "货已到达口岸，正在清关" to "Груз на границе, идёт таможня",
+    "已收到款项，感谢合作" to "Оплата получена, спасибо",
+    "单证已核验通过" to "Документы проверены и приняты",
+    "请补传缺失的必传单证" to "Просим догрузить недостающие документы",
+    "口岸清关已放行" to "Таможенное оформление завершено",
+    "Груз загружен и отгружен" to "货物已装车发运",
+    "Груз упакован и отгружен" to "货物已打包发运",
+    "Проверьте инвойс и упаковочный лист" to "请核对商业发票和装箱单",
+    "Просим загрузить инвойс и упаковочный лист" to "请补传商业发票和装箱单",
+    "Уточните статус отгрузки, пожалуйста" to "请确认当前发运进度",
+    "Платёжное поручение отправлено, просим проверить" to "付款水单已提交，请查账确认",
+    "Груз получен, претензий нет" to "货物已签收无误",
+    "Груз на границе, идёт таможня" to "货已到达口岸，正在清关",
+    "Оплата получена, спасибо" to "已收到款项，感谢合作"
+)
+
+private fun resolveDisplayTranslation(msg: MessageDto): String? {
+    val raw = msg.bodyTranslated?.trim().orEmpty()
+    val orig = msg.bodyOriginal.trim()
+    if (raw.isEmpty() || raw == orig) return LOCAL_PHRASE_FALLBACK[orig]
+    if (raw.startsWith("[Auto ")) {
+        // Hide raw backend debug fallback prefix and substitute built-in glossary if available
+        return LOCAL_PHRASE_FALLBACK[orig]
+    }
+    return raw
+}
+
+private fun roleQuickPhrases(roleCode: String, lang: String): List<String> = when (roleCode) {
+    "buyer" -> when (lang) {
+        "zh" -> listOf(
+            "请补传商业发票和装箱单",
+            "请确认当前发运进度",
+            "付款水单已提交，请查账确认",
+            "货物已签收无误"
+        )
+        "ru" -> listOf(
+            "Просим загрузить инвойс и упаковочный лист",
+            "Уточните статус отгрузки, пожалуйста",
+            "Платёжное поручение отправлено, просим проверить",
+            "Груз получен, претензий нет"
+        )
+        else -> listOf(
+            "Please upload invoice & packing list",
+            "Please confirm shipment progress",
+            "Payment slip submitted, please verify",
+            "Cargo received in good condition"
+        )
+    }
+    "customs" -> when (lang) {
+        "zh" -> listOf(
+            "请补传缺失的必传单证",
+            "单证已核验通过",
+            "口岸清关已放行"
+        )
+        "ru" -> listOf(
+            "Просим догрузить недостающие документы",
+            "Документы проверены и приняты",
+            "Таможенное оформление завершено"
+        )
+        else -> listOf(
+            "Please upload missing required docs",
+            "Documents verified and approved",
+            "Customs clearance completed"
+        )
+    }
+    "finance" -> when (lang) {
+        "zh" -> listOf(
+            "请发送银行付款水单（SWIFT/CNAPS）以便财务核销。",
+            "已收到款项，感谢合作"
+        )
+        "ru" -> listOf(
+            "Просим направить платёжное поручение (SWIFT/CNAPS) для сверки оплаты.",
+            "Оплата получена, спасибо"
+        )
+        else -> listOf(
+            "Please send bank payment slip (SWIFT/CNAPS)",
+            "Payment received, thank you"
+        )
+    }
+    "logistics" -> when (lang) {
+        "zh" -> listOf(
+            "货物已装车发运",
+            "货已到达口岸，正在清关",
+            "运单号及发运状态已更新"
+        )
+        "ru" -> listOf(
+            "Груз загружен и отгружен",
+            "Груз на границе, идёт таможня",
+            "Трек-номер и этап отгрузки обновлены"
+        )
+        else -> listOf(
+            "Shipment dispatched",
+            "Arrived at customs border",
+            "Tracking number & stage updated"
+        )
+    }
+    else -> when (lang) {
+        "zh" -> listOf(
+            "货物已装车发运",
+            "请核对商业发票和装箱单",
+            "缺失单证已补传，请查收",
+            "已收到款项，感谢合作"
+        )
+        "ru" -> listOf(
+            "Груз упакован и отгружен",
+            "Проверьте инвойс и упаковочный лист",
+            "Недостающие документы загружены",
+            "Оплата получена, спасибо"
+        )
+        else -> listOf(
+            "Shipment dispatched",
+            "Please check invoice & packing list",
+            "Missing documents uploaded",
+            "Payment received, thank you"
+        )
     }
 }
 

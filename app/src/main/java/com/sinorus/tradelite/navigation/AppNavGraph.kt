@@ -19,8 +19,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -83,7 +87,18 @@ fun AppNavGraph(
     val currentRoute = backStack?.destination?.route ?: Routes.LOGIN
     val showBottomBar = currentRoute != Routes.LOGIN && currentRoute != Routes.SCANNER
     val uiState by sharedViewModel.uiState.collectAsState()
-    val msgCount = uiState.threads.sumOf { it.messages.size }
+    val session by sharedViewModel.sessionFlow.collectAsState()
+    val currentUid = session?.userId ?: -1L
+    val incomingMsgCount = uiState.threads.sumOf { t ->
+        t.messages.count { currentUid <= 0L || it.sender != currentUid }
+    }
+    var seenIncomingCount by remember(currentUid) { mutableIntStateOf(0) }
+    LaunchedEffect(currentRoute, incomingMsgCount) {
+        if (currentRoute == Routes.CHAT) {
+            seenIncomingCount = incomingMsgCount
+        }
+    }
+    val msgCount = if (currentRoute == Routes.CHAT) 0 else (incomingMsgCount - seenIncomingCount).coerceAtLeast(0)
 
     val navItemColors = NavigationBarItemDefaults.colors(
         selectedIconColor = BrandBlue,

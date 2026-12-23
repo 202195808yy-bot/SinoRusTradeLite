@@ -664,7 +664,7 @@ fun HomeScreen(
             }
         } else {
             val allEvents = mergedEvents
-            val visibleEvents = if (showAllEvents) allEvents else allEvents.take(4)
+            val visibleEvents = if (showAllEvents) allEvents else allEvents.take(3)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -752,7 +752,7 @@ fun HomeScreen(
                             }
                         }
                     }
-                    if (allEvents.size > 4) {
+                    if (allEvents.size > 3) {
                         HorizontalDivider(
                             color = CardBorder.copy(alpha = 0.55f),
                             modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)
@@ -880,6 +880,14 @@ private fun humanizeFeedTitle(rawTitle: String, lang: String): String {
                 else -> if (batch != null) "批次 $batch 完成扫码核验" else "已完成批次扫码核验"
             }
         }
+    }
+    if (rawTitle.endsWith(" submitted")) {
+        val statusWord = when {
+            lang.startsWith("zh", ignoreCase = true) -> "已提交待核销"
+            lang.startsWith("ru", ignoreCase = true) -> "Оплата отправлена"
+            else -> "payment submitted"
+        }
+        return rawTitle.removeSuffix("submitted") + statusWord
     }
     return rawTitle
 }

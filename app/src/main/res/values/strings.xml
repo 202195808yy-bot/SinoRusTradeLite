@@ -97,12 +97,12 @@
     <string name="payment_inv_title">账单 INV-0391 · TR-2026-0391</string>
     <string name="payment_status">状态：待确认到账</string>
     <string name="chat_title">交易双语会话 · 自动翻译 RU↔ZH (UC-11)</string>
-    <string name="settings_title">设置与管理 (FM9 / FM11)</string>
+    <string name="settings_title">我的</string>
     <string name="settings_lang_title">界面语言切换 (FR-045)</string>
     <string name="settings_notify">推送通知分类与免打扰时段 (UC-12)</string>
-    <string name="settings_db">本地存储引擎：Room 2.8.5 + SQLite (tradelite.db)</string>
-    <string name="settings_sync_btn">查看离线同步队列 (UC-13)</string>
-    <string name="settings_logout_btn">返回登录页 (图 14)</string>
+    <string name="settings_db">本地离线缓存 · Room SQLite</string>
+    <string name="settings_sync_btn">离线同步队列</string>
+    <string name="settings_logout_btn">退出登录</string>
     <string name="login_forgot">忘记密码？</string>
     <string name="login_or">或</string>
     <string name="login_bio_sub">支持指纹识别 / 面部解锁（Android Keystore）</string>
@@ -227,7 +227,7 @@
     <string name="login_send_otp">获取验证码</string>
     <string name="login_otp_button">验证码登录</string>
     <string name="login_attempt_hint">安全策略：支持工作邮箱登录，最多 5 次尝试</string>
-    <string name="org_switch_title">关联企业组织切换（同步权限与数据）</string>
+    <string name="org_switch_title">所属企业</string>
     <string name="org_active_permissions">当前操作权限</string>
     <string name="org_current_badge">当前</string>
     <string name="kpi_pending_pay_title">待付款金额 (CNY)</string>

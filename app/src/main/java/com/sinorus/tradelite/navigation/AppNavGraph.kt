@@ -1,8 +1,12 @@
 package com.sinorus.tradelite.navigation
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CheckBox
@@ -86,6 +90,7 @@ fun AppNavGraph(
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: Routes.LOGIN
     val showBottomBar = currentRoute != Routes.LOGIN && currentRoute != Routes.SCANNER
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val uiState by sharedViewModel.uiState.collectAsState()
     val session by sharedViewModel.sessionFlow.collectAsState()
     val currentUid = session?.userId ?: -1L
@@ -111,7 +116,7 @@ fun AppNavGraph(
     Scaffold(
         containerColor = PageBg,
         bottomBar = {
-            if (showBottomBar) {
+            if (showBottomBar && !imeVisible) {
                 val navigateTab: (String) -> Unit = { target ->
                     if (currentRoute != target) {
                         if (target == Routes.HOME) {
@@ -189,7 +194,9 @@ fun AppNavGraph(
         NavHost(
             navController = navController,
             startDestination = Routes.LOGIN,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
         ) {
             composable(Routes.LOGIN) {
                 ScreenSurface {
@@ -306,7 +313,7 @@ fun AppNavGraph(
                         onOpenSync = { navController.navigate(Routes.SYNC) },
                         onQuickSwitchAccount = { email ->
                             authViewModel.login(email, "TradeLite2026!") {
-                                sharedViewModel.refreshAll()
+                                sharedViewModel.onAccountSwitched()
                                 val popped = navController.popBackStack(Routes.HOME, inclusive = false)
                                 if (!popped) {
                                     navController.navigate(Routes.HOME) {

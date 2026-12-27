@@ -97,12 +97,12 @@
     <string name="payment_inv_title">Счёт INV-0391 · TR-2026-0391</string>
     <string name="payment_status">Статус: ожидает подтверждения оплаты</string>
     <string name="chat_title">Двуязычный чат сделки · Автоперевод RU↔ZH (UC-11)</string>
-    <string name="settings_title">Настройки и управление (FM9 / FM11)</string>
+    <string name="settings_title">Профиль</string>
     <string name="settings_lang_title">Язык интерфейса (FR-045)</string>
     <string name="settings_notify">Категории уведомлений и тихие часы (UC-12)</string>
-    <string name="settings_db">Локальная БД: Room 2.8.5 + SQLite (tradelite.db)</string>
-    <string name="settings_sync_btn">Очередь офлайн-синхронизации (UC-13)</string>
-    <string name="settings_logout_btn">Вернуться на экран входа (рис. 14)</string>
+    <string name="settings_db">Локальный кэш · Room SQLite</string>
+    <string name="settings_sync_btn">Очередь синхронизации</string>
+    <string name="settings_logout_btn">Выйти из аккаунта</string>
     <string name="login_forgot">Забыли пароль?</string>
     <string name="login_or">или</string>
     <string name="login_bio_sub">Отпечаток пальца / Face ID (Android Keystore)</string>
@@ -227,7 +227,7 @@
     <string name="login_send_otp">Получить код</string>
     <string name="login_otp_button">Войти по коду</string>
     <string name="login_attempt_hint">Безопасность: вход по логину/email, макс. 5 попыток</string>
-    <string name="org_switch_title">Переключение организации (права и данные)</string>
+    <string name="org_switch_title">Организация</string>
     <string name="org_active_permissions">Текущие права доступа</string>
     <string name="org_current_badge">Активна</string>
     <string name="kpi_pending_pay_title">К оплате (CNY)</string>

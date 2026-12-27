@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,21 +23,27 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -46,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import java.text.NumberFormat
 import java.util.Locale
@@ -59,8 +65,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
+import com.sinorus.tradelite.core.formatQtyDisplay
+import com.sinorus.tradelite.core.localizeIncidentText
+import com.sinorus.tradelite.core.localizePersonName
 import com.sinorus.tradelite.core.localizedRole
 import com.sinorus.tradelite.core.localizedStatus
+import com.sinorus.tradelite.core.localizedUnit
 import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.pickTranslatedTitle
@@ -68,6 +78,7 @@ import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardBorder
 import com.sinorus.tradelite.core.designsystem.CardWhite
+import com.sinorus.tradelite.core.designsystem.CleanWhiteCard
 import com.sinorus.tradelite.core.designsystem.OfflineBanner
 import com.sinorus.tradelite.core.designsystem.PillBadge
 import com.sinorus.tradelite.core.designsystem.StatusAmber
@@ -81,6 +92,7 @@ import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.core.network.DealEventDto
 import com.sinorus.tradelite.navigation.Routes
 import com.sinorus.tradelite.ui.TradeAppViewModel
+import com.sinorus.tradelite.ui.order.formatOrderAmount
 
 private data class HomeTaskItem(
     val dealNo: String,
@@ -96,7 +108,7 @@ private data class HomeTaskItem(
     val onOpen: () -> Unit
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     viewModel: TradeAppViewModel,
@@ -112,7 +124,7 @@ fun HomeScreen(
     var taskFilter by remember { mutableStateOf("all") }
 
     LaunchedEffect(Unit) {
-        viewModel.refreshAll()
+        viewModel.refreshIfNeeded()
     }
 
     val roleCode = session?.roleCode ?: "buyer"
@@ -156,7 +168,7 @@ fun HomeScreen(
                     category = "rfq",
                     timeLabel = rfq.deadline ?: localizedStatus(rfq.status),
                     title = pickTranslatedTitle(currentLang, rfq.title, rfq.titleTranslated, rfq.number),
-                    subtitle = "${rfq.qty} ${rfq.unit} · ${rfq.incoterms ?: "CIF"} · ${rfq.currency}",
+                    subtitle = "${formatQtyDisplay(rfq.qty)} ${localizedUnit(currentLang, rfq.unit)} · ${rfq.incoterms ?: "CIF"} · ${rfq.currency}",
                     accentColor = if (isReadyToSign) StatusGreen else BrandBlue,
                     badgeBg = if (isReadyToSign) StatusGreenSoft else BrandBlueSoft,
                     badgeFg = if (isReadyToSign) StatusGreen else BrandBlue,
@@ -175,7 +187,7 @@ fun HomeScreen(
                 .mapNotNull { it.plannedDate }
                 .minOrNull()
             val supName = pickByLang(currentLang, order.supplierCompanyCn, order.supplierCompanyRu, "")
-            val orderSub = if (canCommercial) "$supName · ${order.totalAmount} ${order.currency}" else supName
+            val orderSub = if (canCommercial) "$supName · ${formatOrderAmount(order.totalAmount, order.currency)}" else supName
             add(
                 HomeTaskItem(
                     dealNo = order.number,
@@ -227,7 +239,7 @@ fun HomeScreen(
                     ucCode = payTag,
                     category = "pay",
                     timeLabel = localizedStatus(pay.status),
-                    title = "${pay.amount} ${pay.currency}",
+                    title = formatOrderAmount(pay.amount, pay.currency),
                     subtitle = stringResource(R.string.home_order_method, pay.orderNumber ?: "#${pay.order}", methodLabel),
                     accentColor = StatusRed,
                     badgeBg = StatusRedSoft,
@@ -242,6 +254,11 @@ fun HomeScreen(
         }
     }.sortedBy { it.deadlineKey }
 
+    PullToRefreshBox(
+        isRefreshing = state.isManualRefreshing,
+        onRefresh = { viewModel.refreshAll(manual = true) },
+        modifier = Modifier.fillMaxSize()
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -260,7 +277,8 @@ fun HomeScreen(
             } else {
                 session?.companyName ?: stringResource(R.string.greeting_sub)
             }
-            val displayName = session?.fullName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.greeting_user)
+            val displayName = session?.fullName?.takeIf { it.isNotBlank() }?.let { localizePersonName(currentLang, it) }
+                ?: stringResource(R.string.greeting_user)
             val avatarInitial = displayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "U"
             val cleanRole = localizedRole(session?.roleCode).replace(Regex("^R\\d+\\s*"), "")
             Row(
@@ -270,14 +288,14 @@ fun HomeScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(42.dp)
                         .background(BrandBlueSoft, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = avatarInitial,
                         color = BrandBlue,
-                        fontSize = 16.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -299,27 +317,38 @@ fun HomeScreen(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = { viewModel.refreshAll() },
-                    enabled = !state.isLoading,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    if (state.isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = BrandBlue
-                        )
-                    } else {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh", tint = BrandBlue, modifier = Modifier.size(20.dp))
-                    }
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 PillBadge(
                     text = cleanRole,
                     bg = BrandBlueSoft,
                     fg = BrandBlue
                 )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (state.isOnline) StatusGreenSoft else StatusAmberSoft
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(if (state.isOnline) StatusGreen else StatusAmber, CircleShape)
+                        )
+                        Text(
+                            text = if (state.isOnline) {
+                                pickByLang(currentLang, "在线", "Онлайн", "Online")
+                            } else {
+                                pickByLang(currentLang, "离线", "Офлайн", "Offline")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (state.isOnline) StatusGreen else StatusAmber
+                        )
+                    }
+                }
             }
         }
 
@@ -327,7 +356,7 @@ fun HomeScreen(
             var orgMenuExpanded by remember { mutableStateOf(false) }
             val activeOrg = state.organizations.firstOrNull { it.isActive } ?: state.organizations.first()
             val activeOrgTitle = pickByLang(currentLang, activeOrg.nameCn, activeOrg.nameRu, activeOrg.nameRu)
-            val activeRoleLabel = localizedRole(activeOrg.roleCode)
+            val activeRoleLabel = localizedRole(activeOrg.roleCode).replace(Regex("^R\\d+\\s*"), "")
             Box(modifier = Modifier.fillMaxWidth()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -392,7 +421,7 @@ fun HomeScreen(
                 ) {
                     state.organizations.forEach { org ->
                         val orgTitle = pickByLang(currentLang, org.nameCn, org.nameRu, org.nameRu)
-                        val roleLabel = localizedRole(org.roleCode)
+                        val roleLabel = localizedRole(org.roleCode).replace(Regex("^R\\d+\\s*"), "")
                         DropdownMenuItem(
                             text = {
                                 Row(
@@ -545,40 +574,72 @@ fun HomeScreen(
             }
         }
 
-        // FR-010: Role-aware Quick Actions (Scan, Create RFQ, Upload Docs, Send Message, Sync Queue)
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (roleCode in setOf("supplier", "logistics", "customs")) {
-                QuickActionPill(stringResource(R.string.chip_scan), BrandBlueSoft, BrandBlue) { onNavigate(Routes.SCANNER) }
+        // FR-010: Role-aware equal-width Quick Action Tile Bar (no horizontal clipping)
+        CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (roleCode in setOf("supplier", "logistics", "customs")) {
+                    QuickActionTile(
+                        icon = Icons.Outlined.QrCodeScanner,
+                        label = pickByLang(currentLang, "扫码", "Сканер", "Scan"),
+                        iconBg = BrandBlueSoft,
+                        iconTint = BrandBlue,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onNavigate(Routes.SCANNER) }
+                    )
+                }
+                if (roleCode == "buyer") {
+                    QuickActionTile(
+                        icon = Icons.Outlined.AddCircleOutline,
+                        label = pickByLang(currentLang, "发起询价", "Запрос", "New RFQ"),
+                        iconBg = BrandBlueSoft,
+                        iconTint = BrandBlue,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onNavigate(Routes.CREATE_RFQ) }
+                    )
+                }
+                if (roleCode in setOf("buyer", "supplier", "logistics", "customs")) {
+                    QuickActionTile(
+                        icon = Icons.Outlined.Description,
+                        label = pickByLang(currentLang, "单证", "Документы", "Docs"),
+                        iconBg = Color(0xFFF1F5F9),
+                        iconTint = TextMain,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onNavigate(Routes.DOCUMENTS) }
+                    )
+                }
+                if (roleCode in setOf("buyer", "supplier", "logistics", "customs", "finance")) {
+                    QuickActionTile(
+                        icon = Icons.Outlined.ChatBubbleOutline,
+                        label = pickByLang(currentLang, "消息", "Чат", "Chat"),
+                        iconBg = BrandBlueSoft,
+                        iconTint = BrandBlue,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onNavigate(Routes.CHAT) }
+                    )
+                }
+                QuickActionTile(
+                    icon = Icons.Outlined.CloudSync,
+                    label = pickByLang(currentLang, "离线同步", "Синхр.", "Sync"),
+                    iconBg = StatusGreenSoft,
+                    iconTint = StatusGreen,
+                    badgeCount = pendingSyncCount,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onNavigate(Routes.SYNC) }
+                )
             }
-            if (roleCode == "buyer") {
-                QuickActionPill(stringResource(R.string.chip_rfq), CardWhite, TextMain, CardBorder) { onNavigate(Routes.CREATE_RFQ) }
-            }
-            if (roleCode in setOf("buyer", "supplier", "logistics", "customs")) {
-                QuickActionPill(stringResource(R.string.chip_docs), CardWhite, TextMain, CardBorder) { onNavigate(Routes.DOCUMENTS) }
-            }
-            if (roleCode in setOf("buyer", "supplier", "logistics", "customs", "finance")) {
-                QuickActionPill(stringResource(R.string.chip_message), BrandBlueSoft, BrandBlue) { onNavigate(Routes.CHAT) }
-            }
-            QuickActionPill("${stringResource(R.string.chip_sync)} ($pendingSyncCount)", StatusGreenSoft, StatusGreen) { onNavigate(Routes.SYNC) }
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = pickByLang(currentLang, "待办任务 (${tasks.size})", "Задачи (${tasks.size})", "Tasks (${tasks.size})"),
-                color = TextMain,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = stringResource(if (state.isOnline) R.string.home_api_live else R.string.home_offline),
-                color = if (state.isOnline) StatusGreen else StatusAmber,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+        Text(
+            text = pickByLang(currentLang, "待办任务 (${tasks.size})", "Задачи (${tasks.size})", "Tasks (${tasks.size})"),
+            color = TextMain,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
 
         val rfqChipLabel = pickByLang(currentLang, "询价", "RFQ", "RFQ")
         val orderChipLabel = pickByLang(currentLang, "订单", "Заказы", "Orders")
@@ -595,20 +656,36 @@ fun HomeScreen(
         val effectiveFilter = if (taskCategories.any { it.first == taskFilter }) taskFilter else "all"
 
         if (taskCategories.size > 2) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 taskCategories.forEach { (key, label) ->
-                    FilterChip(
-                        selected = effectiveFilter == key,
-                        onClick = {
-                            taskFilter = key
-                            showAllTasks = false
-                        },
-                        label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                    )
+                    val selected = effectiveFilter == key
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selected) BrandBlue else CardWhite,
+                        border = if (selected) null else BorderStroke(1.dp, CardBorder),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable {
+                                taskFilter = key
+                                showAllTasks = false
+                            }
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) Color.White else TextMuted,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
         }
@@ -616,33 +693,59 @@ fun HomeScreen(
         val filteredTasks = if (effectiveFilter == "all") tasks else tasks.filter { it.category == effectiveFilter }
         val visibleTasks = if (showAllTasks) filteredTasks else filteredTasks.take(5)
 
-        if (visibleTasks.isEmpty() && state.isLoading) {
+        if (visibleTasks.isEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = CardWhite),
                 border = BorderStroke(1.dp, CardBorder)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = BrandBlue
-                    )
-                    Text(
-                        text = pickByLang(
-                            currentLang,
-                            "正在加载待办任务...",
-                            "Загрузка задач...",
-                            "Loading tasks..."
-                        ),
-                        color = TextMuted,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                if (state.isLoading) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = BrandBlue
+                        )
+                        Text(
+                            text = pickByLang(
+                                currentLang,
+                                "正在加载待办任务...",
+                                "Загрузка задач...",
+                                "Loading tasks..."
+                            ),
+                            color = TextMuted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.TaskAlt,
+                            contentDescription = null,
+                            tint = StatusGreen,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            text = pickByLang(
+                                currentLang,
+                                "当前暂无待办任务",
+                                "Нет активных задач",
+                                "All caught up — no pending tasks"
+                            ),
+                            color = TextMain,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
         }
@@ -657,18 +760,66 @@ fun HomeScreen(
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                    Box(modifier = Modifier.width(5.dp).fillMaxHeight().background(task.accentColor))
-                    Column(modifier = Modifier.weight(1f).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(task.dealNo, color = TextMain, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    Box(modifier = Modifier.width(4.dp).fillMaxHeight().background(task.accentColor))
+                    Column(
+                        modifier = Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = task.dealNo,
+                                    color = TextMain,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 PillBadge(task.ucCode, task.badgeBg, task.badgeFg)
                             }
                             PillBadge(task.timeLabel, task.badgeBg, task.badgeFg)
                         }
-                        Text(task.title, color = TextMain, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(task.subtitle, color = TextMuted, style = MaterialTheme.typography.bodySmall)
-                        Text(stringResource(R.string.task_cta), color = BrandBlue, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = task.title,
+                                    color = TextMain,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = task.subtitle,
+                                    color = TextMuted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = null,
+                                tint = TextMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -773,6 +924,15 @@ fun HomeScreen(
             }
         } else {
             val allEvents = mergedEvents
+            val eventTitles = remember(allEvents, currentLang) {
+                allEvents.map { ev ->
+                    val rawTitle = pickByLang(currentLang, ev.titleZh, ev.titleRu, ev.titleEn)
+                    humanizeFeedTitle(rawTitle, currentLang)
+                }
+            }
+            LaunchedEffect(eventTitles, currentLang) {
+                viewModel.ensureDynamicTranslations(eventTitles, currentLang)
+            }
             val visibleEvents = if (showAllEvents) allEvents else allEvents.take(3)
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -783,10 +943,12 @@ fun HomeScreen(
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                     visibleEvents.forEachIndexed { idx, ev ->
                         val isLast = idx == visibleEvents.lastIndex
-                        val rawTitle = pickByLang(currentLang, ev.titleZh, ev.titleRu, ev.titleEn)
-                        val evTitle = humanizeFeedTitle(rawTitle, currentLang)
+                        val baseTitle = eventTitles.getOrElse(idx) {
+                            humanizeFeedTitle(pickByLang(currentLang, ev.titleZh, ev.titleRu, ev.titleEn), currentLang)
+                        }
+                        val evTitle = state.dynamicTranslations["$currentLang|${baseTitle.trim()}"] ?: baseTitle
                         val shortTs = formatShortEventTime(ev.timestamp)
-                        val actorLabel = pickBilingualMessage(currentLang, ev.actorName)
+                        val actorLabel = localizePersonName(currentLang, ev.actorName)
                         val dotColor = when (ev.eventType.lowercase()) {
                             "rfq" -> Color(0xFF6366F1)
                             "incident" -> StatusRed
@@ -897,6 +1059,7 @@ fun HomeScreen(
         }
         Spacer(Modifier.height(8.dp))
     }
+    }
 }
 
 @Composable
@@ -996,34 +1159,68 @@ private fun humanizeFeedTitle(rawTitle: String, lang: String): String {
             lang.startsWith("ru", ignoreCase = true) -> "Оплата отправлена"
             else -> "payment submitted"
         }
-        return rawTitle.removeSuffix("submitted") + statusWord
+        return localizeIncidentText(lang, rawTitle.removeSuffix("submitted") + statusWord)
     }
-    return rawTitle
+    return localizeIncidentText(lang, rawTitle)
 }
 
 @Composable
-private fun QuickActionPill(
+private fun QuickActionTile(
+    icon: ImageVector,
     label: String,
-    bg: Color,
-    fg: Color,
-    border: Color? = null,
+    iconBg: Color,
+    iconTint: Color,
+    modifier: Modifier = Modifier,
+    badgeCount: Int = 0,
     onClick: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = bg,
-        border = border?.let { BorderStroke(1.dp, it) },
-        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        Box(contentAlignment = Alignment.TopEnd) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .background(iconBg, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .background(StatusAmber, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (badgeCount > 9) "9+" else "$badgeCount",
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
         Text(
             text = label,
-            color = fg,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
+            color = TextMain,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

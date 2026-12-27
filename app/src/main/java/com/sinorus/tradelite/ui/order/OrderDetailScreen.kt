@@ -36,6 +36,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.formatQtyDisplay
+import com.sinorus.tradelite.core.localizeIncidentText
+import com.sinorus.tradelite.core.localizePersonName
 import com.sinorus.tradelite.core.localizedIncidentType
 import com.sinorus.tradelite.core.localizedStage
 import com.sinorus.tradelite.core.localizedStatus
@@ -1145,6 +1148,12 @@ fun OrderDetailScreen(
                 }
                 3 -> {
                     // Tab 3: Order Incidents & Reporting Form (FR-020)
+                    val localizedIncTexts = remember(orderIncidents, currentLang) {
+                        orderIncidents.map { inc -> localizeIncidentText(currentLang, inc.description) }
+                    }
+                    LaunchedEffect(localizedIncTexts, currentLang) {
+                        viewModel.ensureDynamicTranslations(localizedIncTexts, currentLang)
+                    }
                     if (orderIncidents.isEmpty()) {
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -1155,15 +1164,19 @@ fun OrderDetailScreen(
                             )
                         }
                     } else {
-                        orderIncidents.forEach { inc ->
+                        orderIncidents.forEachIndexed { idx, inc ->
+                            val baseDesc = localizedIncTexts.getOrElse(idx) {
+                                localizeIncidentText(currentLang, inc.description)
+                            }
+                            val shownDesc = state.dynamicTranslations["$currentLang|${baseDesc.trim()}"] ?: baseDesc
                             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text(localizedIncidentType(inc.incidentType), fontWeight = FontWeight.Bold, color = StatusRed)
                                         PillBadge(localizedStatus(inc.status), if (inc.status == "open") StatusRedSoft else StatusGreenSoft, if (inc.status == "open") StatusRed else StatusGreen)
                                     }
-                                    Text(localizeIncidentDesc(inc.description, currentLang), style = MaterialTheme.typography.bodySmall, color = TextMain)
-                                    Text("${inc.reporterName ?: "—"} · ${(inc.createdAt ?: "").replace("T", " ").take(16)}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                    Text(shownDesc, style = MaterialTheme.typography.bodySmall, color = TextMain)
+                                    Text("${localizePersonName(currentLang, inc.reporterName ?: "—")} · ${(inc.createdAt ?: "").replace("T", " ").take(16)}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                                 }
                             }
                         }
@@ -1231,6 +1244,11 @@ fun OrderDetailScreen(
                 else -> {
                     // Tab 4: Linked Bilingual Messages
                     val msgs = orderMsgs.takeLast(5)
+                    LaunchedEffect(msgs) {
+                        if (msgs.isNotEmpty()) {
+                            viewModel.ensureMessageTranslations(msgs)
+                        }
+                    }
                     if (msgs.isEmpty()) {
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -1242,12 +1260,18 @@ fun OrderDetailScreen(
                         }
                     } else {
                         msgs.forEach { m ->
+                            val serverTr = m.bodyTranslated?.trim().orEmpty()
+                            val orig = m.bodyOriginal.trim()
+                            val shownTr = when {
+                                serverTr.isNotEmpty() && !serverTr.equals(orig, ignoreCase = true) && !serverTr.startsWith("[Auto ") -> serverTr
+                                else -> state.clientTranslations[m.id]
+                            }
                             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(m.senderName ?: "—", fontWeight = FontWeight.Bold, color = BrandBlue, style = MaterialTheme.typography.labelMedium)
+                                    Text(localizePersonName(currentLang, m.senderName ?: "—"), fontWeight = FontWeight.Bold, color = BrandBlue, style = MaterialTheme.typography.labelMedium)
                                     Text(m.bodyOriginal, style = MaterialTheme.typography.bodySmall, color = TextMain)
-                                    if (!m.bodyTranslated.isNullOrBlank()) {
-                                        Text(m.bodyTranslated, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                    if (!shownTr.isNullOrBlank()) {
+                                        Text(shownTr, style = MaterialTheme.typography.labelSmall, color = TextMuted)
                                     }
                                 }
                             }
@@ -1298,16 +1322,4 @@ private fun localizeOrderCarrier(raw: String?, lang: String, cnFallback: String?
         if (name.contains("Владимир")) return "弗拉基米尔纺织进口有限公司"
     }
     return name
-}
-
-private fun localizeIncidentDesc(raw: String, lang: String): String {
-    val picked = pickBilingualMessage(lang, raw)
-    if (picked.contains("Забайкальск") && picked.contains("поддон")) {
-        return when {
-            lang.startsWith("zh", ignoreCase = true) -> "后贝加尔斯克口岸过境前需对 3 号托盘增加防潮缠膜加固"
-            lang.startsWith("en", ignoreCase = true) -> "Moisture-proof wrap needed for Pallet #3 before Zabaikalsk transit"
-            else -> picked
-        }
-    }
-    return picked
 }

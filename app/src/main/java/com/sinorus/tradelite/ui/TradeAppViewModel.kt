@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.data.TradeRepository
 import com.sinorus.tradelite.core.localizeThrowable
+import com.sinorus.tradelite.core.needsDynamicTranslation
 import com.sinorus.tradelite.core.database.SyncLogEntity
 import com.sinorus.tradelite.core.network.DashboardSummaryDto
 import com.sinorus.tradelite.core.network.FxRatesDto
@@ -13,7 +14,9 @@ import com.sinorus.tradelite.core.network.DocumentDto
 import com.sinorus.tradelite.core.network.DocumentTypeDto
 import com.sinorus.tradelite.core.network.ScanResolveResponseDto
 import com.sinorus.tradelite.core.network.IncidentDto
+import com.sinorus.tradelite.core.network.MessageDto
 import com.sinorus.tradelite.core.network.MessageThreadDto
+import com.sinorus.tradelite.core.translate.ChatTranslator
 import com.sinorus.tradelite.core.network.OfferDto
 import com.sinorus.tradelite.core.network.OrderDto
 import com.sinorus.tradelite.core.network.OrganizationDto
@@ -42,6 +45,7 @@ import javax.inject.Inject
 
 data class TradeUiState(
     val isLoading: Boolean = false,
+    val isManualRefreshing: Boolean = false,
     val isOnline: Boolean = true,
     val bannerMessage: String? = null,
     val errorMessage: String? = null,
@@ -65,6 +69,8 @@ data class TradeUiState(
     val lastScanResult: ScanResolveResponseDto? = null,
     val payments: List<PaymentDto> = emptyList(),
     val threads: List<MessageThreadDto> = emptyList(),
+    val clientTranslations: Map<Long, String> = emptyMap(),
+    val dynamicTranslations: Map<String, String> = emptyMap(),
     val organizations: List<OrganizationDto> = emptyList(),
     val permissions: List<String> = emptyList(),
     val fxRates: FxRatesDto = FxRatesDto()
@@ -74,7 +80,8 @@ data class TradeUiState(
 class TradeAppViewModel @Inject constructor(
     private val repo: TradeRepository,
     private val wsClient: TradeWebSocketClient,
-    private val pushManager: com.sinorus.tradelite.core.push.TradePushManager
+    private val pushManager: com.sinorus.tradelite.core.push.TradePushManager,
+    private val chatTranslator: ChatTranslator
 ) : ViewModel() {
 
     val sessionFlow = repo.sessionFlow
@@ -88,6 +95,10 @@ class TradeAppViewModel @Inject constructor(
 
     private var bannerAutoDismissJob: Job? = null
     private var errorAutoDismissJob: Job? = null
+    private val translatingMsgIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+    private val translatingDynamicKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private var lastRefreshedAtMs: Long = 0L
+    private var hasLoadedOnce: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -200,104 +211,151 @@ class TradeAppViewModel @Inject constructor(
         wsClient.disconnect()
         repo.logout()
         refreshJob?.cancel()
+        lastRefreshedAtMs = 0L
+        hasLoadedOnce = false
         _uiState.value = TradeUiState()
+    }
+
+    fun onAccountSwitched() {
+        wsClient.disconnect()
+        refreshJob?.cancel()
+        lastRefreshedAtMs = 0L
+        hasLoadedOnce = false
+        _uiState.value = TradeUiState(isLoading = true)
+        if (repo.sessionFlow.value != null) {
+            wsClient.connect()
+            refreshAll()
+        }
     }
 
     private var refreshJob: Job? = null
 
-    fun refreshAll() {
+    fun refreshIfNeeded(maxAgeMs: Long = 120_000L) {
+        val st = _uiState.value
+        val stale = System.currentTimeMillis() - lastRefreshedAtMs > maxAgeMs
+        val isEmpty = st.orders.isEmpty() && st.requests.isEmpty()
+        if (!st.isLoading && (!hasLoadedOnce || isEmpty || stale)) {
+            refreshAll(manual = false)
+        }
+    }
+
+    fun refreshAll(manual: Boolean = false) {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true, isManualRefreshing = manual, errorMessage = null) }
 
-            // Phase 1: Parallel fetch of Home-critical data so KPIs & tasks render in 1 RTT
-            val (dashRes, reqRes, ordRes, docRes, payRes, orgRes) = coroutineScope {
-                val dashD = async { repo.fetchDashboard() }
-                val reqD = async { repo.fetchRequests() }
-                val ordD = async { repo.fetchOrders() }
-                val docD = async { repo.fetchDocuments() }
-                val payD = async { repo.fetchPayments() }
-                val orgD = async { repo.fetchOrganizations() }
-                PhaseOneResult(
-                    dashD.await(),
-                    reqD.await(),
-                    ordD.await(),
-                    docD.await(),
-                    payD.await(),
-                    orgD.await()
-                )
-            }
-
-            val requests = reqRes.getOrDefault(_uiState.value.requests)
-            val orders = ordRes.getOrDefault(_uiState.value.orders)
-            val currentReqId = _uiState.value.activeRequestId
-            val targetRfq = requests.firstOrNull { it.id == currentReqId }
-                ?: requests.firstOrNull { it.status != "confirmed" }
-                ?: requests.firstOrNull()
-            val targetDocOrder = _uiState.value.selectedDocOrderId ?: orders.firstOrNull()?.id
-            val anyOk = dashRes.isSuccess || ordRes.isSuccess || reqRes.isSuccess
-            val errMsg = if (!anyOk) dashRes.exceptionOrNull()?.message else null
-            val orgData = orgRes.getOrNull()
-
-            _uiState.update {
-                val keepUserSelection = it.activeRequestId != null &&
-                    it.activeRequestId != targetRfq?.id &&
-                    requests.any { r -> r.id == it.activeRequestId }
-                it.copy(
-                    isLoading = false,
-                    isOnline = anyOk,
-                    errorMessage = errMsg,
-                    dashboard = dashRes.getOrDefault(it.dashboard),
-                    requests = requests,
-                    activeRequestId = if (keepUserSelection) it.activeRequestId else targetRfq?.id,
-                    orders = orders,
-                    documents = docRes.getOrDefault(it.documents),
-                    selectedDocOrderId = targetDocOrder ?: it.selectedDocOrderId,
-                    payments = payRes.getOrDefault(it.payments),
-                    organizations = orgData?.organizations ?: it.organizations,
-                    permissions = orgData?.permissions ?: it.permissions
-                )
-            }
-
-            // Phase 2: Parallel background fetch of secondary modules (catalog, tracking, chat, FX, offers)
-            val phaseTwo = coroutineScope {
-                val catD = async { repo.fetchCatalog() }
-                val incD = async { repo.fetchIncidents() }
-                val shipD = async { repo.fetchShipments() }
-                val docTypesD = async { repo.fetchDocumentTypes() }
-                val compD = async { repo.fetchDocumentCompleteness(targetDocOrder) }
-                val thrD = async { repo.fetchThreads() }
-                val fxD = async { repo.fetchFxRates() }
-                val offersD = async {
-                    if (targetRfq != null) repo.compareOffers(targetRfq.id).getOrDefault(_uiState.value.offers)
-                    else emptyList()
+            try {
+                // Phase 1: Parallel fetch of Home-critical data so KPIs & tasks render in 1 RTT
+                val (dashRes, reqRes, ordRes, docRes, payRes, orgRes) = coroutineScope {
+                    val dashD = async { repo.fetchDashboard() }
+                    val reqD = async { repo.fetchRequests() }
+                    val ordD = async { repo.fetchOrders() }
+                    val docD = async { repo.fetchDocuments() }
+                    val payD = async { repo.fetchPayments() }
+                    val orgD = async { repo.fetchOrganizations() }
+                    PhaseOneResult(
+                        dashD.await(),
+                        reqD.await(),
+                        ordD.await(),
+                        docD.await(),
+                        payD.await(),
+                        orgD.await()
+                    )
                 }
-                PhaseTwoResult(
-                    catD.await(),
-                    incD.await(),
-                    shipD.await(),
-                    docTypesD.await(),
-                    compD.await(),
-                    thrD.await(),
-                    fxD.await(),
-                    offersD.await()
-                )
-            }
 
-            _uiState.update {
-                val keepUserSelection = it.activeRequestId != null &&
-                    it.activeRequestId != targetRfq?.id &&
-                    requests.any { r -> r.id == it.activeRequestId }
-                it.copy(
-                    catalog = phaseTwo.catRes.getOrDefault(it.catalog),
-                    offers = if (keepUserSelection) it.offers else phaseTwo.offers,
-                    incidents = phaseTwo.incRes.getOrDefault(it.incidents),
-                    shipments = phaseTwo.shipRes.getOrDefault(it.shipments),
-                    documentTypes = phaseTwo.docTypesRes.getOrDefault(it.documentTypes),
-                    completeness = phaseTwo.compRes.getOrNull() ?: it.completeness,
-                    threads = phaseTwo.thrRes.getOrDefault(it.threads),
-                    fxRates = phaseTwo.fxRes.getOrDefault(it.fxRates)
-                )
+                val requests = reqRes.getOrDefault(_uiState.value.requests)
+                val orders = ordRes.getOrDefault(_uiState.value.orders)
+                val currentReqId = _uiState.value.activeRequestId
+                val targetRfq = requests.firstOrNull { it.id == currentReqId }
+                    ?: requests.firstOrNull { it.status != "confirmed" }
+                    ?: requests.firstOrNull()
+                val prevDocOrderId = _uiState.value.selectedDocOrderId
+                val targetDocOrder = if (prevDocOrderId != null && orders.any { it.id == prevDocOrderId }) {
+                    prevDocOrderId
+                } else {
+                    orders.firstOrNull()?.id
+                }
+                val prevOrderId = _uiState.value.selectedOrderId
+                val validSelectedOrderId = if (prevOrderId != null && orders.any { it.id == prevOrderId }) {
+                    prevOrderId
+                } else {
+                    orders.firstOrNull()?.id
+                }
+                val anyOk = dashRes.isSuccess || ordRes.isSuccess || reqRes.isSuccess
+                val errMsg = if (!anyOk) dashRes.exceptionOrNull()?.message else null
+                val orgData = orgRes.getOrNull()
+                if (anyOk) {
+                    hasLoadedOnce = true
+                    lastRefreshedAtMs = System.currentTimeMillis()
+                }
+
+                _uiState.update {
+                    val keepUserSelection = it.activeRequestId != null &&
+                        it.activeRequestId != targetRfq?.id &&
+                        requests.any { r -> r.id == it.activeRequestId }
+                    it.copy(
+                        isLoading = false,
+                        isOnline = anyOk,
+                        errorMessage = errMsg,
+                        dashboard = dashRes.getOrDefault(it.dashboard),
+                        requests = requests,
+                        activeRequestId = if (keepUserSelection) it.activeRequestId else targetRfq?.id,
+                        orders = orders,
+                        selectedOrderId = validSelectedOrderId,
+                        documents = docRes.getOrDefault(it.documents),
+                        selectedDocOrderId = targetDocOrder,
+                        completeness = if (targetDocOrder == null) null else it.completeness?.takeIf { c -> c.orderId == targetDocOrder },
+                        payments = payRes.getOrDefault(it.payments),
+                        organizations = orgData?.organizations ?: it.organizations,
+                        permissions = orgData?.permissions ?: it.permissions
+                    )
+                }
+
+                // Phase 2: Parallel background fetch of secondary modules (catalog, tracking, chat, FX, offers)
+                val phaseTwo = coroutineScope {
+                    val catD = async { repo.fetchCatalog() }
+                    val incD = async { repo.fetchIncidents() }
+                    val shipD = async { repo.fetchShipments() }
+                    val docTypesD = async { repo.fetchDocumentTypes() }
+                    val compD = async {
+                        if (targetDocOrder != null) repo.fetchDocumentCompleteness(targetDocOrder)
+                        else Result.failure(IllegalStateException("No orders"))
+                    }
+                    val thrD = async { repo.fetchThreads() }
+                    val fxD = async { repo.fetchFxRates() }
+                    val offersD = async {
+                        if (targetRfq != null) repo.compareOffers(targetRfq.id).getOrDefault(_uiState.value.offers)
+                        else emptyList()
+                    }
+                    PhaseTwoResult(
+                        catD.await(),
+                        incD.await(),
+                        shipD.await(),
+                        docTypesD.await(),
+                        compD.await(),
+                        thrD.await(),
+                        fxD.await(),
+                        offersD.await()
+                    )
+                }
+
+                _uiState.update {
+                    val keepUserSelection = it.activeRequestId != null &&
+                        it.activeRequestId != targetRfq?.id &&
+                        requests.any { r -> r.id == it.activeRequestId }
+                    it.copy(
+                        catalog = phaseTwo.catRes.getOrDefault(it.catalog),
+                        offers = if (keepUserSelection) it.offers else phaseTwo.offers,
+                        incidents = phaseTwo.incRes.getOrDefault(it.incidents),
+                        shipments = phaseTwo.shipRes.getOrDefault(it.shipments),
+                        documentTypes = phaseTwo.docTypesRes.getOrDefault(it.documentTypes),
+                        completeness = if (targetDocOrder == null) null else (phaseTwo.compRes.getOrNull() ?: it.completeness?.takeIf { c -> c.orderId == targetDocOrder }),
+                        threads = phaseTwo.thrRes.getOrDefault(it.threads),
+                        fxRates = phaseTwo.fxRes.getOrDefault(it.fxRates)
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(isLoading = false, isManualRefreshing = false) }
             }
         }
     }
@@ -386,7 +444,16 @@ class TradeAppViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, errorMessage = null, bannerMessage = null) }
             repo.switchOrganization(companyId)
                 .onSuccess { (_, detail) ->
-                    _uiState.update { it.copy(bannerMessage = detail) }
+                    _uiState.update {
+                        it.copy(
+                            bannerMessage = detail,
+                            selectedOrderId = null,
+                            selectedDocOrderId = null,
+                            selectedPaymentOrderId = null,
+                            activeRequestId = null,
+                            completeness = null
+                        )
+                    }
                     refreshAll()
                 }
                 .onFailure { err ->
@@ -865,13 +932,121 @@ class TradeAppViewModel @Inject constructor(
         }
     }
 
+    fun ensureDynamicTranslations(texts: List<String>, targetLang: String) {
+        if (texts.isEmpty()) return
+        val existing = _uiState.value.dynamicTranslations
+        val dstHint = when {
+            targetLang.startsWith("zh", ignoreCase = true) -> "zh-CN"
+            targetLang.startsWith("en", ignoreCase = true) -> "en"
+            else -> "ru-RU"
+        }
+        val prefixRegex = Regex("""^(\[(?:Решение|Resolution|结论)]\s+|(?:Инцидент[^:]*|Incident[^:]*|Трекинг|Tracking):\s*)""")
+        texts.distinct().forEach { raw ->
+            val clean = raw.trim()
+            if (!needsDynamicTranslation(clean, targetLang)) return@forEach
+            val key = "$targetLang|$clean"
+            if (existing.containsKey(key)) return@forEach
+            if (!translatingDynamicKeys.add(key)) return@forEach
+
+            viewModelScope.launch {
+                try {
+                    val lines = clean.split("\n")
+                    var changed = false
+                    val translatedLines = lines.map { line ->
+                        if (!needsDynamicTranslation(line, targetLang)) {
+                            line
+                        } else {
+                            val prefixMatch = prefixRegex.find(line)
+                            val prefix = prefixMatch?.value.orEmpty()
+                            val body = if (prefix.isNotEmpty()) line.removePrefix(prefix).trim() else line.trim()
+                            if (body.isEmpty() || !needsDynamicTranslation(body, targetLang)) {
+                                line
+                            } else {
+                                val tr = chatTranslator.translate(
+                                    text = body,
+                                    srcHint = null,
+                                    dstHint = dstHint,
+                                    uiLang = targetLang
+                                )
+                                if (!tr.isNullOrBlank() && tr != body) {
+                                    changed = true
+                                    "$prefix$tr"
+                                } else {
+                                    line
+                                }
+                            }
+                        }
+                    }
+                    if (changed) {
+                        val joined = translatedLines.joinToString("\n")
+                        _uiState.update { st ->
+                            st.copy(dynamicTranslations = st.dynamicTranslations + (key to joined))
+                        }
+                    }
+                } finally {
+                    translatingDynamicKeys.remove(key)
+                }
+            }
+        }
+    }
+
+    fun ensureMessageTranslations(messages: List<MessageDto>) {
+        if (messages.isEmpty()) return
+        val existing = _uiState.value.clientTranslations
+        val uiLang = LocaleHelper.currentLang.value
+        messages.forEach { msg ->
+            val raw = msg.bodyTranslated?.trim().orEmpty()
+            val orig = msg.bodyOriginal.trim()
+            val needsTranslation = orig.isNotEmpty() && (
+                raw.isEmpty() ||
+                    raw.equals(orig, ignoreCase = true) ||
+                    raw.startsWith("[Auto ")
+                )
+            if (!needsTranslation) return@forEach
+            if (existing.containsKey(msg.id)) return@forEach
+            if (!translatingMsgIds.add(msg.id)) return@forEach
+
+            viewModelScope.launch {
+                try {
+                    val translated = chatTranslator.translate(
+                        text = orig,
+                        srcHint = msg.srcLang,
+                        dstHint = msg.dstLang,
+                        uiLang = uiLang
+                    )
+                    if (!translated.isNullOrBlank()) {
+                        _uiState.update { st ->
+                            st.copy(clientTranslations = st.clientTranslations + (msg.id to translated))
+                        }
+                    }
+                } finally {
+                    translatingMsgIds.remove(msg.id)
+                }
+            }
+        }
+    }
+
     fun sendMessage(threadId: Long, text: String, srcLang: String = "ru-RU", dstLang: String = "zh-CN") {
         if (text.isBlank()) return
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             repo.sendMessage(threadId, text.trim(), srcLang, dstLang)
-                .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, bannerMessage = tr("消息已发送并完成翻译", "Сообщение отправлено и переведено", "Message sent & translated")) }
+                .onSuccess { sentMsg ->
+                    _uiState.update { st ->
+                        val updatedThreads = st.threads.map { t ->
+                            if (t.id == threadId && t.messages.none { it.id == sentMsg.id }) {
+                                t.copy(messages = t.messages + sentMsg)
+                            } else {
+                                t
+                            }
+                        }
+                        st.copy(
+                            isLoading = false,
+                            threads = updatedThreads,
+                            bannerMessage = tr("消息已发送并完成翻译", "Сообщение отправлено и переведено", "Message sent & translated")
+                        )
+                    }
+                    ensureMessageTranslations(listOf(sentMsg))
                     refreshAll()
                 }
                 .onFailure { err ->

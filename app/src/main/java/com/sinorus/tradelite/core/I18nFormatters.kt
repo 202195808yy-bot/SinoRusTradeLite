@@ -51,6 +51,21 @@ fun localizedStatus(status: String?): String = when (status?.lowercase()) {
         LocaleHelper.currentLang.value.startsWith("ru", ignoreCase = true) -> "Спор"
         else -> "Disputed"
     }
+    "resolved" -> when {
+        LocaleHelper.currentLang.value.startsWith("zh", ignoreCase = true) -> "已解决"
+        LocaleHelper.currentLang.value.startsWith("ru", ignoreCase = true) -> "Решён"
+        else -> "Resolved"
+    }
+    "dispatched" -> when {
+        LocaleHelper.currentLang.value.startsWith("zh", ignoreCase = true) -> "已发运"
+        LocaleHelper.currentLang.value.startsWith("ru", ignoreCase = true) -> "Отправлен"
+        else -> "Dispatched"
+    }
+    "in_review" -> when {
+        LocaleHelper.currentLang.value.startsWith("zh", ignoreCase = true) -> "审核中"
+        LocaleHelper.currentLang.value.startsWith("ru", ignoreCase = true) -> "На проверке"
+        else -> "In Review"
+    }
     else -> status ?: "—"
 }
 
@@ -235,9 +250,17 @@ fun localizeTrackingLocation(lang: String, raw: String): String {
             text = text
                 .replace("跨境干线提货", "Забор логистом")
                 .replace("工厂出货交接", "Выдача с фабрики")
+                .replace("后贝加尔斯克铁路口岸", "Ж/Д КПП Забайкальск")
+                .replace("满洲里铁路口岸", "Ж/Д КПП Маньчжурия")
+                .replace("绥芬河铁路口岸", "Ж/Д КПП Суйфэньхэ")
                 .replace("后贝加尔斯克口岸", "КПП Забайкальск")
                 .replace("满洲里口岸", "КПП Маньчжурия")
                 .replace("绥芬河口岸", "КПП Суйфэньхэ")
+                .replace("阿拉山口口岸", "КПП Алашанькоу")
+                .replace("霍尔果斯口岸", "КПП Хоргос")
+                .replace("黑河口岸", "КПП Хэйхэ")
+                .replace("莫斯科保税仓", "Таможенный склад Москва")
+                .replace("弗拉基米尔仓", "Склад Владимир")
                 .replace("哈尔滨仓", "Склад Харбин")
                 .replace("青岛港", "Порт Циндао")
                 .replace("莫斯科", "Москва")
@@ -252,18 +275,28 @@ fun localizeTrackingLocation(lang: String, raw: String): String {
                 .replace(Regex("""(\d+(?:\.\d+)?)\s*件"""), "$1 шт.")
                 .replace(Regex("""(\d+(?:\.\d+)?)\s*公斤"""), "$1 кг")
                 .replace(Regex("""(\d+(?:\.\d+)?)\s*吨"""), "$1 т")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*箱"""), "$1 кор.")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*米"""), "$1 м")
         }
         lang.startsWith("en", ignoreCase = true) -> {
             text = text
                 .replace("Отгрузка партии", "Batch dispatched")
                 .replace("跨境干线提货", "Carrier pickup")
                 .replace("工厂出货交接", "Factory handoff")
+                .replace("后贝加尔斯克铁路口岸", "Zabaikalsk Rail Port")
+                .replace("满洲里铁路口岸", "Manzhouli Rail Port")
+                .replace("绥芬河铁路口岸", "Suifenhe Rail Port")
                 .replace("后贝加尔斯克口岸", "Zabaikalsk Border")
                 .replace("Забайкальск", "Zabaikalsk")
                 .replace("满洲里口岸", "Manzhouli Border")
                 .replace("Маньчжурия", "Manzhouli")
                 .replace("绥芬河口岸", "Suifenhe Border")
                 .replace("Суйфэньхэ", "Suifenhe")
+                .replace("阿拉山口口岸", "Alashankou Border")
+                .replace("霍尔果斯口岸", "Khorgos Border")
+                .replace("黑河口岸", "Heihe Border")
+                .replace("莫斯科保税仓", "Moscow Bonded Warehouse")
+                .replace("弗拉基米尔仓", "Vladimir Warehouse")
                 .replace("哈尔滨仓", "Harbin Warehouse")
                 .replace("Харбин", "Harbin")
                 .replace("青岛港", "Qingdao Port")
@@ -282,19 +315,114 @@ fun localizeTrackingLocation(lang: String, raw: String): String {
                 .replace(Regex("""(\d+(?:\.\d+)?)\s*(?:件|шт\.?)"""), "$1 pcs")
                 .replace(Regex("""(\d+(?:\.\d+)?)\s*(?:公斤|кг)"""), "$1 kg")
                 .replace(Regex("""(\d+(?:\.\d+)?)\s*(?:吨|т)"""), "$1 t")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*(?:箱|кор\.?)"""), "$1 box")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*(?:米|м)"""), "$1 m")
         }
         else -> {
             text = text
                 .replace("Отгрузка партии", "已发运批次")
+                .replace("Ж/Д КПП Забайкальск", "后贝加尔斯克铁路口岸")
+                .replace("Ж/Д КПП Маньчжурия", "满洲里铁路口岸")
+                .replace("Ж/Д КПП Суйфэньхэ", "绥芬河铁路口岸")
                 .replace("КПП Забайкальск", "后贝加尔斯克口岸")
                 .replace("КПП Маньчжурия", "满洲里口岸")
                 .replace("КПП Суйфэньхэ", "绥芬河口岸")
+                .replace("КПП Алашанькоу", "阿拉山口口岸")
+                .replace("КПП Хоргос", "霍尔果斯口岸")
+                .replace("КПП Хэйхэ", "黑河口岸")
+                .replace("Таможенный склад Москва", "莫斯科保税仓")
+                .replace("Склад Владимир", "弗拉基米尔仓")
                 .replace(Regex("""批次\s*#(\d+)"""), "第 $1 批")
                 .replace(Regex("""(\d+(?:\.\d+)?)\s*шт\.?"""), "$1 件")
                 .replace(Regex("""(\d+(?:\.\d+)?)\s*кг"""), "$1 公斤")
+                .replace(Regex("""(\d+(?:\.\d+)?)\s*кор\.?"""), "$1 箱")
         }
     }
     return text
+}
+
+private val PAREN_NAME_REGEX = Regex("""^(.+?)\s*[（(]([^)）]+)[)）]$""")
+
+fun localizePersonName(lang: String, raw: String): String {
+    val clean = raw.trim()
+    if (clean.isEmpty()) return clean
+    val match = PAREN_NAME_REGEX.find(clean)
+    if (match != null) {
+        val left = match.groupValues[1].trim()
+        val right = match.groupValues[2].trim()
+        val leftHasCjk = HAS_CJK_REGEX.containsMatchIn(left)
+        val rightHasCjk = HAS_CJK_REGEX.containsMatchIn(right)
+        val leftHasCyr = HAS_CYR_REGEX.containsMatchIn(left)
+        val rightHasCyr = HAS_CYR_REGEX.containsMatchIn(right)
+        // CJK vs non-CJK pair (e.g. "Чжоу Минь (周敏)")
+        if (leftHasCjk != rightHasCjk) {
+            return if (lang.startsWith("zh", ignoreCase = true)) {
+                if (leftHasCjk) left else right
+            } else {
+                if (leftHasCjk) right else left
+            }
+        }
+        // Cyrillic vs Latin pair (e.g. "Ли Вэй (Li Wei)")
+        if (leftHasCyr != rightHasCyr) {
+            return if (lang.startsWith("ru", ignoreCase = true)) {
+                if (leftHasCyr) left else right
+            } else {
+                if (leftHasCyr) right else left
+            }
+        }
+    }
+    return pickBilingualMessage(lang, clean)
+}
+
+fun needsDynamicTranslation(text: String, targetLang: String): Boolean {
+    val clean = text.trim()
+    if (clean.isEmpty()) return false
+    return if (targetLang.startsWith("zh", ignoreCase = true)) {
+        HAS_CYR_REGEX.containsMatchIn(clean) && !HAS_CJK_REGEX.containsMatchIn(clean)
+    } else {
+        HAS_CJK_REGEX.containsMatchIn(clean)
+    }
+}
+
+fun localizeIncidentText(lang: String, raw: String): String {
+    var text = pickBilingualMessage(lang, raw).trim()
+    when {
+        lang.startsWith("ru", ignoreCase = true) -> {
+            text = text
+                .replace(
+                    "[结论] 双方已确认补发/折让处理方案",
+                    "[Решение] Стороны согласовали доотгрузку / скидку"
+                )
+                .replace("双方已确认补发/折让处理方案", "Стороны согласовали доотгрузку / скидку")
+                .replace("[结论]", "[Решение]")
+                .replace("口岸查验异常待处理", "Нарушение при таможенном досмотре (ожидает решения)")
+                .replace("3 号托盘外箱受潮破损，已现场拍照", "Повреждение упаковки поддона №3 от влаги, фото зафиксированы")
+                .replace("口岸抽检滞留，需补充装箱单与发票", "Задержка при выборочном досмотре на КПП: требуются упаковочный лист и инвойс")
+                .replace("单证已补齐并核验通过，口岸已放行", "Документы догружены и проверены, выпуск на КПП разрешён")
+        }
+        lang.startsWith("en", ignoreCase = true) -> {
+            text = text
+                .replace(
+                    "[结论] 双方已确认补发/折让处理方案",
+                    "[Resolution] Both parties confirmed replacement/discount plan"
+                )
+                .replace("双方已确认补发/折让处理方案", "Both parties confirmed replacement/discount plan")
+                .replace("[结论]", "[Resolution]")
+                .replace("口岸查验异常待处理", "Customs inspection anomaly pending resolution")
+                .replace("3 号托盘外箱受潮破损，已现场拍照", "Pallet #3 outer carton moisture damage, photos captured")
+                .replace("口岸抽检滞留，需补充装箱单与发票", "Delayed at border spot-check: packing list & invoice required")
+                .replace("单证已补齐并核验通过，口岸已放行", "Documents completed & verified, cleared by customs")
+            if (text.contains("влагозащитная обмотка") || (text.contains("Забайкальск") && text.contains("поддон"))) {
+                text = "Moisture-proof wrap needed for Pallet #3 before Zabaikalsk transit"
+            }
+        }
+        else -> {
+            if (text.contains("влагозащитная обмотка") || (text.contains("Забайкальск") && text.contains("поддон"))) {
+                text = "后贝加尔斯克口岸过境前需对 3 号托盘增加防潮缠膜加固"
+            }
+        }
+    }
+    return localizeTrackingLocation(lang, text)
 }
 
 fun localizedUnit(lang: String, rawUnit: String?): String {

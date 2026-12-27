@@ -97,12 +97,12 @@
     <string name="payment_inv_title">Invoice INV-0391 · TR-2026-0391</string>
     <string name="payment_status">Status: Pending payment confirmation</string>
     <string name="chat_title">Bilingual Deal Chat · Auto-Translate RU↔ZH (UC-11)</string>
-    <string name="settings_title">Settings &amp; Administration (FM9 / FM11)</string>
+    <string name="settings_title">Profile</string>
     <string name="settings_lang_title">Interface Language (FR-045)</string>
     <string name="settings_notify">Push Notifications &amp; Quiet Hours (UC-12)</string>
-    <string name="settings_db">Local Storage: Room 2.8.5 + SQLite (tradelite.db)</string>
-    <string name="settings_sync_btn">View Offline Sync Queue (UC-13)</string>
-    <string name="settings_logout_btn">Back to Sign In (Fig. 14)</string>
+    <string name="settings_db">Local offline cache · Room SQLite</string>
+    <string name="settings_sync_btn">Offline Sync Queue</string>
+    <string name="settings_logout_btn">Sign Out</string>
     <string name="login_forgot">Forgot password?</string>
     <string name="login_or">or</string>
     <string name="login_bio_sub">Fingerprint / Face Unlock (Android Keystore)</string>
@@ -227,7 +227,7 @@
     <string name="login_send_otp">Send OTP</string>
     <string name="login_otp_button">Sign in with OTP</string>
     <string name="login_attempt_hint">Security: login/work email, max 5 attempts</string>
-    <string name="org_switch_title">Switch Organization (Sync Data &amp; Permissions)</string>
+    <string name="org_switch_title">Organization</string>
     <string name="org_active_permissions">Active Permissions</string>
     <string name="org_current_badge">Active</string>
     <string name="kpi_pending_pay_title">Pending Payments (CNY)</string>

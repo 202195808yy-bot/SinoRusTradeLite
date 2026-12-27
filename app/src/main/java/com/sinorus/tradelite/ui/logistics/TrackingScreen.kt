@@ -14,15 +14,22 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -33,7 +40,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,7 +97,15 @@ fun TrackingScreen(
     var selectedShipmentId by remember(state.selectedOrderId, orderShipments.size) {
         mutableStateOf(orderShipments.firstOrNull()?.id)
     }
-    val shipment = orderShipments.firstOrNull { it.id == selectedShipmentId } ?: orderShipments.firstOrNull()
+    var pickerOpen by remember { mutableStateOf(false) }
+    var pickerQuery by remember { mutableStateOf("") }
+    val shipment = state.shipments.firstOrNull { it.id == selectedShipmentId }
+        ?: orderShipments.firstOrNull()
+        ?: state.shipments.firstOrNull()
+    val currentOrderShipments = remember(state.shipments, shipment?.order) {
+        val oid = shipment?.order
+        if (oid != null) state.shipments.filter { it.order == oid }.sortedBy { it.batchIndex } else emptyList()
+    }
 
     val statusOptions = listOf(
         "DEPARTED" to localizeTrackCode("DEPARTED", lang),
@@ -187,12 +204,62 @@ fun TrackingScreen(
             }
         }
 
-        if (orderShipments.size > 1) {
+        // Compact searchable order/shipment selector (scales cleanly to 100+ shipments)
+        if (state.shipments.size > 1) {
+            val idxPos = (state.shipments.indexOfFirst { it.id == shipment?.id } + 1).coerceAtLeast(1)
+            val selectorSummary = if (shipment != null) {
+                val ordTag = shipment.orderNumber?.takeIf { it.isNotBlank() } ?: "#${shipment.order}"
+                when (lang) {
+                    "ru" -> "$ordTag · Партия ${shipment.batchIndex}/${shipment.totalBatches} · ${shipment.number} ($idxPos/${state.shipments.size})"
+                    "en" -> "$ordTag · Batch ${shipment.batchIndex}/${shipment.totalBatches} · ${shipment.number} ($idxPos/${state.shipments.size})"
+                    else -> "$ordTag · 第${shipment.batchIndex}/${shipment.totalBatches}批 · ${shipment.number} ($idxPos/${state.shipments.size})"
+                }
+            } else {
+                when (lang) {
+                    "ru" -> "Выбрать заказ / отгрузку"
+                    "en" -> "Select order / shipment"
+                    else -> "选择订单 / 运单"
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = com.sinorus.tradelite.core.designsystem.CardWhite,
+                border = BorderStroke(1.dp, CardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { pickerOpen = true }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = selectorSummary,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = BrandBlue,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // Only show batch chips belonging to the SINGLE active order (prevents duplicate "Партия 1" chips)
+        if (currentOrderShipments.size > 1) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                orderShipments.sortedBy { it.batchIndex }.forEach { item ->
+                currentOrderShipments.forEach { item ->
                     FilterChip(
                         selected = item.id == shipment?.id,
                         onClick = { selectedShipmentId = item.id },
@@ -216,6 +283,120 @@ fun TrackingScreen(
                     )
                 }
             }
+        }
+
+        if (pickerOpen) {
+            val q = pickerQuery.trim().lowercase()
+            val matched = remember(state.shipments, q) {
+                if (q.isEmpty()) state.shipments
+                else state.shipments.filter { s ->
+                    s.number.lowercase().contains(q) ||
+                        (s.orderNumber ?: "").lowercase().contains(q) ||
+                        (s.trackingNo ?: "").lowercase().contains(q) ||
+                        (s.vehicleNo ?: "").lowercase().contains(q) ||
+                        (s.carrierNameRu ?: "").lowercase().contains(q) ||
+                        (s.carrierNameCn ?: "").lowercase().contains(q)
+                }
+            }
+            AlertDialog(
+                onDismissRequest = {
+                    pickerOpen = false
+                    pickerQuery = ""
+                },
+                title = {
+                    Text(
+                        text = when (lang) {
+                            "ru" -> "Выбор отгрузки (${state.shipments.size})"
+                            "en" -> "Select Shipment (${state.shipments.size})"
+                            else -> "选择物流批次 (${state.shipments.size})"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = pickerQuery,
+                            onValueChange = { pickerQuery = it },
+                            placeholder = {
+                                Text(
+                                    when (lang) {
+                                        "ru" -> "Поиск: заказ, SHP, трек..."
+                                        "en" -> "Search order, SHP, tracking..."
+                                        else -> "搜索订单号 / SHP / 运单号..."
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = TextMuted) },
+                            trailingIcon = {
+                                if (pickerQuery.isNotBlank()) {
+                                    IconButton(onClick = { pickerQuery = "" }) {
+                                        Icon(Icons.Outlined.Close, contentDescription = null, tint = TextMuted)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(matched, key = { it.id }) { item ->
+                                val isSelected = item.id == shipment?.id
+                                val ordTag = item.orderNumber?.takeIf { it.isNotBlank() } ?: "#${item.order}"
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSelected) BrandBlueSoft else com.sinorus.tradelite.core.designsystem.CardWhite,
+                                    border = BorderStroke(1.dp, if (isSelected) BrandBlue else CardBorder),
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        selectedShipmentId = item.id
+                                        viewModel.selectOrder(item.order)
+                                        pickerOpen = false
+                                        pickerQuery = ""
+                                    }
+                                ) {
+                                    Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "$ordTag · ${item.number}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isSelected) BrandBlue else TextMain,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            PillBadge(localizedStatus(item.status), StatusGreenSoft, StatusGreen)
+                                        }
+                                        val bText = when (lang) {
+                                            "ru" -> "Партия ${item.batchIndex}/${item.totalBatches} · ${item.trackingNo?.takeIf { it.isNotBlank() } ?: item.vehicleNo?.ifBlank { "—" } ?: "—"}"
+                                            "en" -> "Batch ${item.batchIndex}/${item.totalBatches} · ${item.trackingNo?.takeIf { it.isNotBlank() } ?: item.vehicleNo?.ifBlank { "—" } ?: "—"}"
+                                            else -> "第${item.batchIndex}/${item.totalBatches}批 · ${item.trackingNo?.takeIf { it.isNotBlank() } ?: item.vehicleNo?.ifBlank { "—" } ?: "—"}"
+                                        }
+                                        Text(bText, style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pickerOpen = false
+                        pickerQuery = ""
+                    }) {
+                        Text(when (lang) { "ru" -> "Закрыть"; "en" -> "Close"; else -> "关闭" })
+                    }
+                }
+            )
         }
 
         shipment?.let { s ->
@@ -280,7 +461,8 @@ fun TrackingScreen(
                     if (s.shippedQty.isNotBlank() || s.docRef.isNotBlank()) {
                         val batchMeta = buildList {
                             if (s.shippedQty.isNotBlank()) {
-                                add(if (lang == "zh") "实发：${s.shippedQty}" else if (lang == "ru") "Кол-во: ${s.shippedQty}" else "Qty: ${s.shippedQty}")
+                                val qtyText = localizeTrackingLocation(lang, s.shippedQty)
+                                add(if (lang == "zh") "实发：$qtyText" else if (lang == "ru") "Кол-во: $qtyText" else "Qty: $qtyText")
                             }
                             if (s.docRef.isNotBlank()) {
                                 add(if (lang == "zh") "单证/箱唛：${s.docRef}" else if (lang == "ru") "Док: ${s.docRef}" else "Doc: ${s.docRef}")
@@ -359,6 +541,12 @@ fun TrackingScreen(
             val displayEvents = s.events
                 .sortedByDescending { it.eventAt }
                 .distinctBy { "${it.statusCode}|${it.location}|${formatTrackTime(it.eventAt)}" }
+            val localizedEventTexts = remember(displayEvents, s.number, lang) {
+                displayEvents.map { ev -> localizeTrackingLocation(lang, humanizeTrackLocation(ev.location, s.number, lang)) }
+            }
+            LaunchedEffect(localizedEventTexts, lang) {
+                viewModel.ensureDynamicTranslations(localizedEventTexts, lang)
+            }
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Text(
@@ -379,7 +567,10 @@ fun TrackingScreen(
                             val isLast = idx == displayEvents.lastIndex
                             val isFirst = idx == 0
                             val statusLabel = localizeTrackCode(ev.statusCode, lang)
-                            val cleanLocation = localizeTrackingLocation(lang, humanizeTrackLocation(ev.location, s.number, lang))
+                            val baseLocation = localizedEventTexts.getOrElse(idx) {
+                                localizeTrackingLocation(lang, humanizeTrackLocation(ev.location, s.number, lang))
+                            }
+                            val cleanLocation = state.dynamicTranslations["$lang|${baseLocation.trim()}"] ?: baseLocation
                             val dotColor = when (ev.statusCode.uppercase()) {
                                 "DELIVERED", "BORDER_CLEARED", "CUSTOMS_CLEARED" -> StatusGreen
                                 "SCANNED_CHECKPOINT" -> StatusAmber

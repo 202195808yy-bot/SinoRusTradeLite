@@ -50,6 +50,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -58,9 +59,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -169,6 +170,7 @@ private data class CompletenessBanner(
     val showRemind: Boolean
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentsScreen(
     viewModel: TradeAppViewModel,
@@ -192,9 +194,19 @@ fun DocumentsScreen(
     var showOrderPicker by remember { mutableStateOf(false) }
     var orderPickerQuery by remember { mutableStateOf("") }
 
-    val activeOrderId = state.selectedDocOrderId ?: state.orders.firstOrNull()?.id ?: 1L
-    val activeOrder = state.orders.firstOrNull { it.id == activeOrderId }
+    val activeOrder = state.orders.firstOrNull { it.id == state.selectedDocOrderId }
+        ?: state.orders.firstOrNull()
+    val activeOrderId = activeOrder?.id
     var selectedDocTypeId by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(activeOrderId, selectedTab) {
+        if (activeOrderId != null) {
+            val comp = state.completeness
+            if (comp == null || comp.orderId != activeOrderId || (selectedTab == 1 && comp.requiredCount == 0 && comp.items.isEmpty())) {
+                viewModel.selectDocOrder(activeOrderId)
+            }
+        }
+    }
     var expiresAtInput by remember { mutableStateOf("") }
     var pickedFileName by remember { mutableStateOf<String?>(null) }
     var pickedFileBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -267,7 +279,9 @@ fun DocumentsScreen(
     }
 
     // Expiring count scoped to the currently selected order
-    val currentOrderDocs = state.documents.filter { state.orders.isEmpty() || it.order == activeOrderId }
+    val currentOrderDocs = if (activeOrderId != null) {
+        state.documents.filter { it.order == activeOrderId }
+    } else emptyList()
     val expiringCount = currentOrderDocs.count { it.isExpired || it.isExpiringSoon }
 
     Column(
@@ -524,7 +538,7 @@ fun DocumentsScreen(
 
         // Role-aware Segmented Tabs (hide Upload tab entirely for read-only roles)
         val safeSelectedTab = if (!canUpload && selectedTab == 2) 0 else selectedTab
-        TabRow(
+        PrimaryTabRow(
             selectedTabIndex = safeSelectedTab,
             containerColor = CardWhite,
             contentColor = BrandBlue
@@ -635,7 +649,7 @@ fun DocumentsScreen(
                     }
 
                     val filteredDocs = state.documents.filter { doc ->
-                        val matchesOrder = state.orders.isEmpty() || doc.order == activeOrderId
+                        val matchesOrder = activeOrderId != null && doc.order == activeOrderId
                         val matchesFilter = when (listFilter) {
                             "expiring" -> doc.isExpired || doc.isExpiringSoon
                             "pending" -> doc.status == "uploaded"
@@ -793,141 +807,251 @@ fun DocumentsScreen(
 
                 1 -> {
                     val comp = state.completeness
-                    val compItems = comp?.items ?: emptyList()
-                    val orderDocsMap = state.documents
-                        .filter { state.orders.isEmpty() || it.order == activeOrderId }
-                        .associateBy { it.type }
-                    val myMissingCount = compItems.count {
-                        it.isRequired && (it.status == "missing" || it.status == "rejected") &&
-                            canRoleUploadDocType(roleCode, it.code)
-                    }
-                    val partnerMissingCount = compItems.count {
-                        it.isRequired && (it.status == "missing" || it.status == "rejected") &&
-                            !canRoleUploadDocType(roleCode, it.code)
-                    }
-                    val pendingVerifyCount = compItems.count { it.status == "uploaded" }
-
-                    CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = pickByLang(lang, "订单必传单证完整性", "Комплектность документов", "Required Documents"),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextMain
-                                )
-                                Text(
-                                    text = "${comp?.completionPct ?: 0}%",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if ((comp?.missingCount ?: 0) == 0) StatusGreen else BrandBlue
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = { ((comp?.completionPct ?: 0).coerceIn(0, 100)) / 100f },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(4.dp)),
-                                color = if ((comp?.missingCount ?: 0) == 0) StatusGreen else BrandBlue,
-                                trackColor = BrandBlueSoft
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.fm5_completeness_stats,
-                                    comp?.requiredCount ?: 0,
-                                    comp?.uploadedCount ?: 0,
-                                    comp?.verifiedCount ?: 0,
-                                    comp?.missingCount ?: 0
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextMuted
-                            )
-
-                            // Role-scoped responsibility banner (eliminates buyer confusion & dead-end UX)
-                            val banner = when {
-                                (comp?.missingCount ?: 0) == 0 && pendingVerifyCount == 0 -> CompletenessBanner(
-                                    StatusGreenSoft,
-                                    StatusGreen,
-                                    pickByLang(lang, "全部必传单证已齐套并核验通过", "Все обязательные документы загружены и проверены", "All required documents uploaded & verified"),
-                                    false
-                                )
-                                canVerify && pendingVerifyCount > 0 -> CompletenessBanner(
-                                    StatusAmberSoft,
-                                    StatusAmber,
-                                    pickByLang(lang, "当前有 $pendingVerifyCount 份已传单证待您核验", "Ожидают вашей проверки: $pendingVerifyCount док.", "$pendingVerifyCount uploaded doc(s) awaiting your verification"),
-                                    false
-                                )
-                                myMissingCount > 0 -> CompletenessBanner(
-                                    StatusRedSoft,
-                                    StatusRed,
-                                    pickByLang(lang, "您负责的必传单证还有 $myMissingCount 项待上传", "Вам необходимо загрузить обязательных док.: $myMissingCount", "You have $myMissingCount required doc(s) to upload"),
-                                    false
-                                )
-                                partnerMissingCount > 0 -> CompletenessBanner(
-                                    BrandBlueSoft,
-                                    BrandBlue,
-                                    pickByLang(
-                                        lang,
-                                        "您负责的单证已提交，其余 $partnerMissingCount 项待合作方上传",
-                                        "Ваши документы поданы; ещё $partnerMissingCount ожидаются от контрагента",
-                                        "Your docs are submitted; $partnerMissingCount pending from partner"
-                                    ),
-                                    roleCode in setOf("buyer", "supplier", "logistics", "customs")
-                                )
-                                else -> CompletenessBanner(
-                                    StatusAmberSoft,
-                                    StatusAmber,
-                                    pickByLang(lang, "必传单证已齐套，等待报关代理核验", "Комплект собран, ожидается проверка брокера", "All required docs uploaded, awaiting customs review"),
-                                    false
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = banner.bg,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
+                    val orderMatches = activeOrderId != null && comp != null && comp.orderId == activeOrderId
+                    when {
+                        activeOrder == null -> {
+                            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .padding(horizontal = 16.dp, vertical = 28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text(
-                                        text = banner.text,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = banner.fg,
-                                        modifier = Modifier.weight(1f)
+                                    Icon(
+                                        imageVector = Icons.Default.Description,
+                                        contentDescription = null,
+                                        tint = TextMuted.copy(alpha = 0.6f),
+                                        modifier = Modifier.size(32.dp)
                                     )
-                                    if (banner.showRemind) {
-                                        TextButton(
-                                            onClick = { onNavigate(Routes.CHAT) },
-                                            modifier = Modifier.padding(start = 6.dp)
+                                    Text(
+                                        text = pickByLang(
+                                            lang,
+                                            "当前账号暂无关联订单，下单后将自动检查必传单证完整性",
+                                            "У текущего аккаунта пока нет заказов для проверки комплектности",
+                                            "No orders yet — required document checks will appear once an order is created"
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMuted
+                                    )
+                                }
+                            }
+                        }
+                        !orderMatches -> {
+                            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(18.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (state.isLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            strokeWidth = 2.dp,
+                                            color = BrandBlue
+                                        )
+                                        Text(
+                                            text = pickByLang(
+                                                lang,
+                                                "正在检查订单 ${activeOrder.number} 的单证完整性...",
+                                                "Проверка комплектности по заказу ${activeOrder.number}...",
+                                                "Checking document completeness for ${activeOrder.number}..."
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextMuted
+                                        )
+                                    } else {
+                                        Text(
+                                            text = pickByLang(
+                                                lang,
+                                                "暂未获取到订单 ${activeOrder.number} 的单证完整性数据",
+                                                "Не удалось загрузить комплектность по заказу ${activeOrder.number}",
+                                                "Completeness data unavailable for ${activeOrder.number}"
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextMuted
+                                        )
+                                        OutlinedButton(
+                                            onClick = { viewModel.selectDocOrder(activeOrder.id) },
+                                            shape = RoundedCornerShape(10.dp)
                                         ) {
-                                            Text(
-                                                text = pickByLang(lang, "催办 →", "Напомнить →", "Remind →"),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = BrandBlue,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
+                                            Text(pickByLang(lang, "重新检查", "Повторить", "Retry"))
                                         }
                                     }
                                 }
                             }
                         }
-                    }
+                        comp.requiredCount == 0 && comp.items.isEmpty() -> {
+                            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(18.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = pickByLang(
+                                            lang,
+                                            "当前订单暂无必传单证检查项",
+                                            "Для данного заказа пока нет обязательных проверок документов",
+                                            "No required document checklist items for this order yet"
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMuted
+                                    )
+                                    OutlinedButton(
+                                        onClick = { viewModel.selectDocOrder(activeOrder.id) },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text(pickByLang(lang, "重新检查", "Повторить", "Retry"))
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            val compItems = comp.items
+                            val orderDocsMap = state.documents
+                                .filter { it.order == activeOrder.id }
+                                .associateBy { it.type }
+                            val myMissingCount = compItems.count {
+                                it.isRequired && (it.status == "missing" || it.status == "rejected") &&
+                                    canRoleUploadDocType(roleCode, it.code)
+                            }
+                            val partnerMissingCount = compItems.count {
+                                it.isRequired && (it.status == "missing" || it.status == "rejected") &&
+                                    !canRoleUploadDocType(roleCode, it.code)
+                            }
+                            val pendingVerifyCount = compItems.count { it.status == "uploaded" }
+                            val isFullyVerified = comp.requiredCount > 0 &&
+                                comp.missingCount == 0 &&
+                                pendingVerifyCount == 0 &&
+                                comp.verifiedCount >= comp.requiredCount
 
-                    compItems.forEach { item ->
+                            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = pickByLang(lang, "订单必传单证完整性", "Комплектность документов", "Required Documents"),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = TextMain
+                                        )
+                                        Text(
+                                            text = "${comp.completionPct}%",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isFullyVerified) StatusGreen else BrandBlue
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { comp.completionPct.coerceIn(0, 100) / 100f },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(8.dp)
+                                            .clip(RoundedCornerShape(4.dp)),
+                                        color = if (isFullyVerified) StatusGreen else BrandBlue,
+                                        trackColor = BrandBlueSoft,
+                                        drawStopIndicator = {}
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.fm5_completeness_stats,
+                                            comp.requiredCount,
+                                            comp.uploadedCount,
+                                            comp.verifiedCount,
+                                            comp.missingCount
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMuted
+                                    )
+
+                                    // Role-scoped responsibility banner (eliminates buyer confusion & dead-end UX)
+                                    val banner = when {
+                                        isFullyVerified -> CompletenessBanner(
+                                            StatusGreenSoft,
+                                            StatusGreen,
+                                            pickByLang(lang, "全部必传单证已齐套并核验通过", "Все обязательные документы загружены и проверены", "All required documents uploaded & verified"),
+                                            false
+                                        )
+                                        canVerify && pendingVerifyCount > 0 -> CompletenessBanner(
+                                            StatusAmberSoft,
+                                            StatusAmber,
+                                            pickByLang(lang, "当前有 $pendingVerifyCount 份已传单证待您核验", "Ожидают вашей проверки: $pendingVerifyCount док.", "$pendingVerifyCount uploaded doc(s) awaiting your verification"),
+                                            false
+                                        )
+                                        myMissingCount > 0 -> CompletenessBanner(
+                                            StatusRedSoft,
+                                            StatusRed,
+                                            pickByLang(lang, "您负责的必传单证还有 $myMissingCount 项待上传", "Вам необходимо загрузить обязательных док.: $myMissingCount", "You have $myMissingCount required doc(s) to upload"),
+                                            false
+                                        )
+                                        partnerMissingCount > 0 -> CompletenessBanner(
+                                            BrandBlueSoft,
+                                            BrandBlue,
+                                            pickByLang(
+                                                lang,
+                                                "您负责的单证已提交，其余 $partnerMissingCount 项待合作方上传",
+                                                "Ваши документы поданы; ещё $partnerMissingCount ожидаются от контрагента",
+                                                "Your docs are submitted; $partnerMissingCount pending from partner"
+                                            ),
+                                            roleCode in setOf("buyer", "supplier", "logistics", "customs")
+                                        )
+                                        else -> CompletenessBanner(
+                                            StatusAmberSoft,
+                                            StatusAmber,
+                                            pickByLang(lang, "必传单证已齐套，等待报关代理核验", "Комплект собран, ожидается проверка брокера", "All required docs uploaded, awaiting customs review"),
+                                            false
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = banner.bg,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = banner.text,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = banner.fg,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (banner.showRemind) {
+                                                TextButton(
+                                                    onClick = { onNavigate(Routes.CHAT) },
+                                                    modifier = Modifier.padding(start = 6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = pickByLang(lang, "催办 →", "Напомнить →", "Remind →"),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = BrandBlue,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            compItems.forEach { item ->
                         val isMissingOrRejected = item.status == "missing" || item.status == "rejected"
                         val canUploadThis = canRoleUploadDocType(roleCode, item.code)
                         val isActionRequiredByMe = item.isRequired && isMissingOrRejected && canUploadThis
@@ -1098,6 +1222,8 @@ fun DocumentsScreen(
                         }
                     }
                 }
+                }
+                }
 
                 2 -> {
                     if (!canUpload) {
@@ -1125,7 +1251,9 @@ fun DocumentsScreen(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                val orderDocsForUpload = state.documents.filter { state.orders.isEmpty() || it.order == activeOrderId }
+                                val orderDocsForUpload = if (activeOrderId != null) {
+                                    state.documents.filter { it.order == activeOrderId }
+                                } else emptyList()
                                 val statusByTypeId = orderDocsForUpload.associate { it.type to it.status }
                                 val selectedTypeStatus = selectedDocTypeId?.let { statusByTypeId[it] }
                                 val isSelectedVerified = selectedTypeStatus == "verified"
@@ -1355,14 +1483,15 @@ fun DocumentsScreen(
                                 val hasPickedFile = pickedFileBytes?.isNotEmpty() == true
                                 PrimaryBottomButton(
                                     text = stringResource(R.string.fm5_submit_upload),
-                                    enabled = !state.isLoading && (selectedDocTypeId != null) && hasPickedFile && !expiryInvalid && !isSelectedVerified,
+                                    enabled = !state.isLoading && (activeOrderId != null) && (selectedDocTypeId != null) && hasPickedFile && !expiryInvalid && !isSelectedVerified,
                                     onClick = {
+                                        val targetOrderId = activeOrderId ?: return@PrimaryBottomButton
                                         val typeId = selectedDocTypeId ?: return@PrimaryBottomButton
                                         val bytesToUpload = pickedFileBytes?.takeIf { it.isNotEmpty() } ?: return@PrimaryBottomButton
                                         val fname = pickedFileName ?: "doc_${System.currentTimeMillis()}.pdf"
                                         val expiryClean = normalizedExpiry?.ifBlank { null }
                                         viewModel.uploadDocument(
-                                            orderId = activeOrderId,
+                                            orderId = targetOrderId,
                                             orderNumber = activeOrder?.number ?: "TR-2026-0418",
                                             typeId = typeId,
                                             fileName = fname,

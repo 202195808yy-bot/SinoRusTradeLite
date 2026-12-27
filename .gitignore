@@ -38,6 +38,7 @@ proguard/
 # Keystore files
 *.jks
 *.keystore
+keystore.properties
 
 # Google Services (e.g. google-services.json)
 google-services.json

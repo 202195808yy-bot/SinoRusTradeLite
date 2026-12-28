@@ -926,13 +926,14 @@ class TradeRepository @Inject constructor(
                 expiresAt = d.expiresAt
             )
         }
+        val orderIdByNum = cachedOrders.associate { it.number to it.id }
         val msgsByThread = tradeDao.getAllMessagesOnce().groupBy { it.threadId }
         val savedThreads = tradeDao.getThreadsOnce()
         val cachedThreads = if (savedThreads.isNotEmpty()) {
             savedThreads.map { t ->
                 MessageThreadDto(
                     id = t.id,
-                    order = 0L,
+                    order = orderIdByNum[t.orderNumber] ?: 0L,
                     orderNumber = t.orderNumber.takeIf { it.isNotBlank() },
                     subject = t.subject,
                     messages = msgsByThread[t.id].orEmpty().map { m ->

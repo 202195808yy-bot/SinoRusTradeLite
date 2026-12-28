@@ -96,6 +96,67 @@ class TradePushManager @Inject constructor(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
     private val notifSeq = AtomicInteger(1000)
+    private val recentAlerts = LinkedHashMap<String, Long>()
+
+    @Volatile
+    var isAppInForeground: Boolean = false
+        private set
+
+    fun setAppInForeground(inForeground: Boolean) {
+        isAppInForeground = inForeground
+    }
+
+    fun isRealFcmActive(): Boolean {
+        val st = _statusFlow.value
+        return st.fcmConfigured && st.isRealFcmToken && st.tokenSynced
+    }
+
+    fun shouldAllowAlert(ntype: String): Boolean {
+        val isChat = ntype.equals("new_message", ignoreCase = true)
+        if (isChat && !prefs.getBoolean(KEY_NOTIFY_MESSAGES, true)) return false
+        if (!isChat && !prefs.getBoolean(KEY_NOTIFY_ORDERS, true)) return false
+        return !isInQuietHoursNow()
+    }
+
+    private fun buildDedupKeys(orderId: Long?, ntype: String, body: String): List<String> {
+        val oid = orderId?.takeIf { it > 0L } ?: 0L
+        val cat = if (ntype.equals("new_message", ignoreCase = true)) "chat" else ntype.lowercase()
+        val trimmed = body.trim()
+        val keys = ArrayList<String>(2)
+        keys.add("$oid|$cat|${trimmed.take(80)}")
+        val colonIdx = trimmed.indexOf(": ")
+        if (colonIdx in 1..60) {
+            val stripped = trimmed.substring(colonIdx + 2).trim().take(80)
+            if (stripped.isNotEmpty()) {
+                keys.add("$oid|$cat|$stripped")
+            }
+        }
+        return keys
+    }
+
+    fun shouldEmitAlert(
+        orderId: Long?,
+        ntype: String,
+        body: String,
+        windowMs: Long = 12_000L
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        val keys = buildDedupKeys(orderId, ntype, body)
+        synchronized(recentAlerts) {
+            val iter = recentAlerts.entries.iterator()
+            while (iter.hasNext()) {
+                val entry = iter.next()
+                if (now - entry.value > windowMs) {
+                    iter.remove()
+                }
+            }
+            val alreadySeen = keys.any { recentAlerts.containsKey(it) }
+            for (k in keys) {
+                recentAlerts[k] = now
+            }
+            return !alreadySeen
+        }
+    }
 
     private val _statusFlow = MutableStateFlow(buildStatusSnapshot())
     val statusFlow: StateFlow<PushStatusSnapshot> = _statusFlow.asStateFlow()
@@ -123,6 +184,8 @@ class TradePushManager @Inject constructor(
             ).apply {
                 description = "Real-time trade messages, order updates and customs notifications"
                 enableVibration(true)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                setShowBadge(true)
             }
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.createNotificationChannel(channel)
@@ -324,12 +387,7 @@ class TradePushManager @Inject constructor(
     ) {
         if (!hasNotificationPermission()) return
 
-        if (!bypassQuietHours) {
-            val isChat = ntype.equals("new_message", ignoreCase = true)
-            if (isChat && !prefs.getBoolean(KEY_NOTIFY_MESSAGES, true)) return
-            if (!isChat && !prefs.getBoolean(KEY_NOTIFY_ORDERS, true)) return
-            if (isInQuietHoursNow()) return
-        }
+        if (!bypassQuietHours && !shouldAllowAlert(ntype)) return
 
         ensureNotificationChannel()
 

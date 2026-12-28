@@ -59,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -128,7 +129,7 @@ fun ChatScreen(
     var activeThreadId by remember { mutableStateOf<Long?>(null) }
 
     // Direct entry from OrderDetail, Documents, or Push Notification deep link
-    LaunchedEffect(state.pendingChatOrderId, state.threads) {
+    LaunchedEffect(state.pendingChatOrderId, state.threads, state.orders) {
         val targetOrderId = state.pendingChatOrderId ?: return@LaunchedEffect
         val matched = state.threads.firstOrNull { it.order == targetOrderId }
             ?: state.orders.firstOrNull { it.id == targetOrderId }?.let { ord ->
@@ -137,13 +138,20 @@ fun ChatScreen(
         if (matched != null) {
             activeThreadId = matched.id
             viewModel.clearPendingChatOrder()
-        } else if (state.threads.isNotEmpty() && !state.isLoading) {
-            viewModel.clearPendingChatOrder()
+        } else if (state.threads.isEmpty() && !state.isLoading) {
+            viewModel.refreshAll()
         }
     }
 
     val activeThread = remember(state.threads, activeThreadId) {
         activeThreadId?.let { id -> state.threads.firstOrNull { it.id == id } }
+    }
+
+    DisposableEffect(activeThread?.order) {
+        viewModel.setActiveChatOrderId(activeThread?.order?.takeIf { it > 0L })
+        onDispose {
+            viewModel.setActiveChatOrderId(null)
+        }
     }
 
     if (activeThread == null) {
@@ -155,7 +163,10 @@ fun ChatScreen(
             roleCode = roleCode,
             onRefresh = { viewModel.refreshAll(manual = true) },
             onMarkAllRead = { viewModel.markAllThreadsRead() },
-            onOpenThread = { activeThreadId = it.id }
+            onOpenThread = {
+                viewModel.clearPendingChatOrder()
+                activeThreadId = it.id
+            }
         )
     } else {
         ChatRoomView(
@@ -166,7 +177,10 @@ fun ChatScreen(
             lang = lang,
             currentUserId = currentUserId,
             roleCode = roleCode,
-            onBack = { activeThreadId = null },
+            onBack = {
+                viewModel.clearPendingChatOrder()
+                activeThreadId = null
+            },
             onOpenOrder = onOpenOrder,
             onOpenDocs = onOpenDocs
         )

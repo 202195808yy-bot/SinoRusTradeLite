@@ -43,18 +43,21 @@ class TradeFirebaseMessagingService : FirebaseMessagingService() {
         val ntype = data["ntype"]?.takeIf { it.isNotBlank() } ?: "info"
 
         if (body.isNotBlank() || title.isNotBlank()) {
-            pushManager.showSystemNotification(
-                title = title,
-                body = body,
-                orderId = orderId,
-                ntype = ntype
-            )
-            pushManager.notifyForegroundPushReceived(
-                title = title,
-                body = body,
-                orderId = orderId,
-                ntype = ntype
-            )
+            if (pushManager.isAppInForeground) {
+                pushManager.notifyForegroundPushReceived(
+                    title = title,
+                    body = body,
+                    orderId = orderId,
+                    ntype = ntype
+                )
+            } else if (pushManager.shouldEmitAlert(orderId, ntype, body)) {
+                pushManager.showSystemNotification(
+                    title = title,
+                    body = body,
+                    orderId = orderId,
+                    ntype = ntype
+                )
+            }
         }
     }
 

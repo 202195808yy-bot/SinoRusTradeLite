@@ -41,7 +41,12 @@ sealed class WsTradeEvent {
         val bodyOriginal: String,
         val bodyTranslated: String
     ) : WsTradeEvent()
-    data class Notification(val title: String, val body: String, val orderId: Long) : WsTradeEvent()
+    data class Notification(
+        val title: String,
+        val body: String,
+        val orderId: Long,
+        val ntype: String = "info"
+    ) : WsTradeEvent()
     data class Pong(val ts: Long) : WsTradeEvent()
 }
 
@@ -212,7 +217,8 @@ class TradeWebSocketClient @Inject constructor(
                     WsTradeEvent.Notification(
                         title = json.optString("title", ""),
                         body = json.optString("body", ""),
-                        orderId = json.optLong("order_id", 0L)
+                        orderId = json.optLong("order_id", 0L),
+                        ntype = json.optString("ntype", "info")
                     )
                 )
                 "pong" -> _events.tryEmit(WsTradeEvent.Pong(json.optLong("ts", 0L)))

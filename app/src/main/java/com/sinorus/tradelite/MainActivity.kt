@@ -71,6 +71,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        tradeViewModel.setAppInForeground(true)
+    }
+
+    override fun onStop() {
+        tradeViewModel.setAppInForeground(false)
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -78,16 +88,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
-        if (intent == null) return
-        val orderId = intent.getLongExtra(TradePushManager.EXTRA_ORDER_ID, -1L)
-        val ntype = intent.getStringExtra(TradePushManager.EXTRA_NTYPE).orEmpty()
-        if (orderId > 0L || ntype.isNotBlank()) {
+        val extras = intent?.extras ?: return
+        // FCM HTTP v1 delivers all `data` payload values as String; local PendingIntents pass Long
+        @Suppress("DEPRECATION")
+        val orderId = when (val raw = extras.get(TradePushManager.EXTRA_ORDER_ID)) {
+            is Number -> raw.toLong()
+            is String -> raw.trim().toLongOrNull() ?: -1L
+            else -> -1L
+        }
+        val ntype = extras.getString(TradePushManager.EXTRA_NTYPE).orEmpty().trim()
+        val isFcmTap = extras.containsKey("google.message_id") || extras.containsKey("gcm.message_id")
+        if (orderId > 0L || ntype.isNotBlank() || isFcmTap) {
             tradeViewModel.onPushNotificationOpened(
                 orderId = orderId.takeIf { it > 0L },
-                ntype = ntype.ifBlank { "info" }
+                ntype = ntype.ifBlank { if (isFcmTap) "new_message" else "info" }
             )
             intent.removeExtra(TradePushManager.EXTRA_ORDER_ID)
             intent.removeExtra(TradePushManager.EXTRA_NTYPE)
+            intent.removeExtra("google.message_id")
+            intent.removeExtra("gcm.message_id")
         }
     }
 }

@@ -128,6 +128,8 @@ class TradeAppViewModel @Inject constructor(
     private var hasBaselineThreads: Boolean = false
     @Volatile
     private var isChatTabActive: Boolean = false
+    @Volatile
+    private var activeChatOrderId: Long? = null
     private var lastRefreshedAtMs: Long = 0L
     private var hasLoadedOnce: Boolean = false
 
@@ -178,7 +180,7 @@ class TradeAppViewModel @Inject constructor(
                     if (!evt.ntype.equals("new_message", ignoreCase = true)) {
                         refreshAll()
                     }
-                    triggerIncomingPopup(evt.title, evt.body, evt.orderId, evt.ntype)
+                    dispatchIncomingAlert(evt.title, evt.body, evt.orderId, evt.ntype)
                 }
             }
         }
@@ -200,25 +202,18 @@ class TradeAppViewModel @Inject constructor(
                             val title = event.senderName.ifBlank { "SinoRus TradeLite" }
                             val body = event.bodyOriginal.ifBlank { event.bodyTranslated }
                             val oid = event.orderId.takeIf { it > 0L }
-                            pushManager.showSystemNotification(
-                                title = title,
-                                body = body,
-                                orderId = oid,
-                                ntype = "new_message"
-                            )
-                            triggerIncomingPopup(title, body, oid, "new_message")
+                            dispatchIncomingAlert(title, body, oid, "new_message")
                         }
                     }
                     is WsTradeEvent.Notification -> {
                         val oid = event.orderId.takeIf { it > 0L }
-                        refreshAll()
-                        pushManager.showSystemNotification(
-                            title = event.title,
-                            body = event.body,
-                            orderId = oid,
-                            ntype = "order_update"
-                        )
-                        triggerIncomingPopup(event.title, event.body, oid, "order_update")
+                        val ntype = event.ntype.ifBlank { "order_update" }
+                        if (ntype.equals("new_message", ignoreCase = true)) {
+                            pollThreadsSilently()
+                        } else {
+                            refreshAll()
+                        }
+                        dispatchIncomingAlert(event.title, event.body, oid, ntype)
                     }
                     else -> Unit
                 }
@@ -228,7 +223,11 @@ class TradeAppViewModel @Inject constructor(
         viewModelScope.launch {
             while (true) {
                 delay(if (isChatTabActive) 3500L else 8000L)
-                if (repo.sessionFlow.value != null && _uiState.value.isOnline) {
+                if (
+                    repo.sessionFlow.value != null &&
+                    _uiState.value.isOnline &&
+                    (pushManager.isAppInForeground || !pushManager.isRealFcmActive())
+                ) {
                     pollThreadsSilently()
                 }
             }
@@ -390,8 +389,41 @@ class TradeAppViewModel @Inject constructor(
         return sent
     }
 
+    fun setAppInForeground(inForeground: Boolean) {
+        pushManager.setAppInForeground(inForeground)
+        if (inForeground && repo.sessionFlow.value != null) {
+            viewModelScope.launch { pollThreadsSilently() }
+        }
+    }
+
     fun setChatTabActive(active: Boolean) {
         isChatTabActive = active
+    }
+
+    fun setActiveChatOrderId(orderId: Long?) {
+        activeChatOrderId = orderId?.takeIf { it > 0L }
+    }
+
+    private fun dispatchIncomingAlert(title: String, body: String, orderId: Long?, ntype: String) {
+        val cleanTitle = title.ifBlank { "SinoRus TradeLite" }
+        val cleanBody = body.ifBlank { return }
+        if (!pushManager.shouldEmitAlert(orderId, ntype, cleanBody)) return
+        if (!pushManager.shouldAllowAlert(ntype)) return
+
+        val isChat = ntype.equals("new_message", ignoreCase = true)
+        if (pushManager.isAppInForeground) {
+            if (isChat && isChatTabActive && activeChatOrderId != null && activeChatOrderId == orderId) {
+                return
+            }
+            triggerIncomingPopup(cleanTitle, cleanBody, orderId, ntype)
+        } else if (!pushManager.isRealFcmActive()) {
+            pushManager.showSystemNotification(
+                title = cleanTitle,
+                body = cleanBody,
+                orderId = orderId,
+                ntype = ntype
+            )
+        }
     }
 
     fun dismissInAppPopup() {
@@ -453,13 +485,7 @@ class TradeAppViewModel @Inject constructor(
                 ?: orderNumber.takeIf { it.isNotBlank() }
                 ?: "SinoRus TradeLite"
             val body = msg.bodyOriginal.ifBlank { msg.bodyTranslated.orEmpty() }
-            pushManager.showSystemNotification(
-                title = senderTitle,
-                body = body,
-                orderId = orderId,
-                ntype = "new_message"
-            )
-            triggerIncomingPopup(senderTitle, body, orderId, "new_message")
+            dispatchIncomingAlert(senderTitle, body, orderId, "new_message")
         }
     }
 
@@ -471,6 +497,7 @@ class TradeAppViewModel @Inject constructor(
         lastRefreshedAtMs = 0L
         hasLoadedOnce = false
         hasBaselineThreads = false
+        activeChatOrderId = null
         notifiedMessageIds.clear()
         _inAppPopup.value = null
         // Unregister device token while JWT Authorization header is still active, then clear session
@@ -490,6 +517,7 @@ class TradeAppViewModel @Inject constructor(
         lastRefreshedAtMs = 0L
         hasLoadedOnce = false
         hasBaselineThreads = false
+        activeChatOrderId = null
         notifiedMessageIds.clear()
         _inAppPopup.value = null
         val watermarks = repo.sessionFlow.value?.let { repo.getChatReadWatermarks(it.userId) } ?: emptyMap()

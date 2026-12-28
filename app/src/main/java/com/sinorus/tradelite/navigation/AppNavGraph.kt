@@ -149,20 +149,25 @@ fun AppNavGraph(
     LaunchedEffect(pendingPushNav, session?.userId) {
         val link = pendingPushNav
         if (link != null && session != null) {
-            if (link.orderId != null && link.orderId > 0L) {
-                sharedViewModel.selectOrder(link.orderId)
+            val oid = link.orderId?.takeIf { it > 0L }
+            if (oid != null) {
+                sharedViewModel.selectOrder(oid)
+                sharedViewModel.selectDocOrder(oid)
             }
             val targetRoute = when {
                 link.ntype.equals("new_message", ignoreCase = true) -> {
-                    sharedViewModel.openChatForOrder(link.orderId)
+                    sharedViewModel.openChatForOrder(oid)
                     Routes.CHAT
                 }
-                link.orderId != null && link.orderId > 0L -> Routes.ORDER_DETAIL
+                oid != null -> Routes.ORDER_DETAIL
+                link.ntype.equals("info", ignoreCase = true) -> Routes.CHAT
                 else -> Routes.HOME
             }
-            navController.navigate(targetRoute) {
-                popUpTo(Routes.HOME) { inclusive = false }
-                launchSingleTop = true
+            if (currentRoute != targetRoute) {
+                navController.navigate(targetRoute) {
+                    popUpTo(Routes.HOME) { inclusive = false }
+                    launchSingleTop = true
+                }
             }
             sharedViewModel.consumePendingPushNav()
         }

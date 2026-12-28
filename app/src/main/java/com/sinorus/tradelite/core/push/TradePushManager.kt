@@ -12,16 +12,50 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
 import com.sinorus.tradelite.BuildConfig
 import com.sinorus.tradelite.MainActivity
+import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.network.DeviceTokenRegisterBody
 import com.sinorus.tradelite.core.network.DeviceTokenUnregisterBody
 import com.sinorus.tradelite.core.network.TradeLiteApi
+import com.sinorus.tradelite.core.pickByLang
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalTime
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.resume
+
+data class IncomingPushEvent(
+    val title: String,
+    val body: String,
+    val orderId: Long?,
+    val ntype: String,
+    val ts: Long = System.currentTimeMillis()
+)
+
+data class PushStatusSnapshot(
+    val hasPermission: Boolean = true,
+    val fcmConfigured: Boolean = false,
+    val isRealFcmToken: Boolean = false,
+    val tokenPreview: String = "",
+    val tokenSynced: Boolean = false,
+    val subscribedTopic: String? = null,
+    val notifyMessages: Boolean = true,
+    val notifyOrders: Boolean = true,
+    val quietHoursEnabled: Boolean = false
+)
 
 /**
  * N9 — Android Push Notification & FCM Token Manager.
@@ -29,12 +63,11 @@ import javax.inject.Singleton
  * Responsibilities:
  * 1. Creates the high-priority Android NotificationChannel (`tradelite_realtime`) matching
  *    the backend N9 FCM HTTP v1 `android.notification.channel_id`.
- * 2. Persists and syncs the device push token (`POST /api/v1/devices/register-token/` on login,
- *    `POST /api/v1/devices/unregister-token/` on logout). When Firebase `onNewToken(token)` is
- *    wired in a Firebase-configured build, calling [onNewFcmToken] immediately updates and
- *    re-registers the real FCM registration token.
- * 3. Renders native Android system notifications for incoming real-time trade messages and
- *    order alerts (safely honoring Android 13+ `POST_NOTIFICATIONS` permission).
+ * 2. Automatically uses real Firebase FCM registration tokens + `user_<id>` topic subscription
+ *    when `app/google-services.json` is configured, and gracefully falls back to WSS + native
+ *    local notifications with a stable device push token otherwise.
+ * 3. Persists UC-12 notification category toggles & quiet hours (22:00–08:00), honors Android 13+
+ *    `POST_NOTIFICATIONS`, uses the custom monochrome brand icon, and passes deep-link extras.
  */
 @Singleton
 class TradePushManager @Inject constructor(
@@ -43,9 +76,19 @@ class TradePushManager @Inject constructor(
 ) {
     companion object {
         const val CHANNEL_ID = "tradelite_realtime"
+        const val EXTRA_ORDER_ID = "order_id"
+        const val EXTRA_NTYPE = "ntype"
+
         private const val CHANNEL_NAME = "SinoRus TradeLite Alerts"
         private const val PREFS_NAME = "tradelite_push_prefs"
         private const val KEY_PUSH_TOKEN = "fcm_push_token"
+        private const val KEY_TOKEN_IS_REAL = "token_is_real_fcm"
+        private const val KEY_TOKEN_SYNCED = "token_synced"
+        private const val KEY_SUBSCRIBED_TOPIC = "subscribed_topic"
+        private const val KEY_NOTIFY_MESSAGES = "notify_messages"
+        private const val KEY_NOTIFY_ORDERS = "notify_orders"
+        private const val KEY_QUIET_HOURS = "quiet_hours_enabled"
+        private const val BRAND_BLUE_COLOR = 0xFF1D4ED8.toInt()
         private const val TAG = "TradePushManager"
     }
 
@@ -54,8 +97,21 @@ class TradePushManager @Inject constructor(
     }
     private val notifSeq = AtomicInteger(1000)
 
+    private val _statusFlow = MutableStateFlow(buildStatusSnapshot())
+    val statusFlow: StateFlow<PushStatusSnapshot> = _statusFlow.asStateFlow()
+
+    private val _incomingEvents = MutableSharedFlow<IncomingPushEvent>(extraBufferCapacity = 16)
+    val incomingEvents: SharedFlow<IncomingPushEvent> = _incomingEvents.asSharedFlow()
+
+    fun notifyForegroundPushReceived(title: String, body: String, orderId: Long?, ntype: String) {
+        _incomingEvents.tryEmit(
+            IncomingPushEvent(title = title, body = body, orderId = orderId, ntype = ntype)
+        )
+    }
+
     init {
         ensureNotificationChannel()
+        emitStatus()
     }
 
     fun ensureNotificationChannel() {
@@ -73,24 +129,137 @@ class TradePushManager @Inject constructor(
         }
     }
 
+    fun hasNotificationPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }
+    }
+
+    fun isFirebaseConfigured(): Boolean = runCatching {
+        FirebaseApp.getApps(context).isNotEmpty()
+    }.getOrDefault(false)
+
+    private fun maskToken(token: String?): String {
+        val clean = token?.trim().orEmpty()
+        if (clean.isEmpty()) return ""
+        return if (clean.length <= 18) clean else "${clean.take(12)}…${clean.takeLast(6)}"
+    }
+
+    private fun buildStatusSnapshot(): PushStatusSnapshot {
+        val storedToken = prefs.getString(KEY_PUSH_TOKEN, null)
+        return PushStatusSnapshot(
+            hasPermission = hasNotificationPermission(),
+            fcmConfigured = isFirebaseConfigured(),
+            isRealFcmToken = prefs.getBoolean(KEY_TOKEN_IS_REAL, false),
+            tokenPreview = maskToken(storedToken),
+            tokenSynced = prefs.getBoolean(KEY_TOKEN_SYNCED, false),
+            subscribedTopic = prefs.getString(KEY_SUBSCRIBED_TOPIC, null),
+            notifyMessages = prefs.getBoolean(KEY_NOTIFY_MESSAGES, true),
+            notifyOrders = prefs.getBoolean(KEY_NOTIFY_ORDERS, true),
+            quietHoursEnabled = prefs.getBoolean(KEY_QUIET_HOURS, false)
+        )
+    }
+
+    private fun emitStatus() {
+        _statusFlow.value = buildStatusSnapshot()
+    }
+
+    fun refreshPermissionStatus() {
+        emitStatus()
+    }
+
+    fun setNotifyMessages(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFY_MESSAGES, enabled).apply()
+        emitStatus()
+    }
+
+    fun setNotifyOrders(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFY_ORDERS, enabled).apply()
+        emitStatus()
+    }
+
+    fun setQuietHoursEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_QUIET_HOURS, enabled).apply()
+        emitStatus()
+    }
+
     fun getOrCreatePushToken(): String {
         val existing = prefs.getString(KEY_PUSH_TOKEN, null)
         if (!existing.isNullOrBlank()) return existing
         val generated = "fcm-android-${UUID.randomUUID()}"
-        prefs.edit().putString(KEY_PUSH_TOKEN, generated).apply()
+        prefs.edit()
+            .putString(KEY_PUSH_TOKEN, generated)
+            .putBoolean(KEY_TOKEN_IS_REAL, false)
+            .apply()
+        emitStatus()
         return generated
+    }
+
+    private suspend fun fetchFirebaseTokenOrNull(): String? {
+        if (!isFirebaseConfigured()) return null
+        return withTimeoutOrNull(4000L) {
+            suspendCancellableCoroutine { cont ->
+                runCatching {
+                    FirebaseMessaging.getInstance().token
+                        .addOnSuccessListener { token ->
+                            if (cont.isActive) cont.resume(token?.takeIf { it.isNotBlank() })
+                        }
+                        .addOnFailureListener { err ->
+                            Log.w(TAG, "FCM token fetch failed: ${err.message}")
+                            if (cont.isActive) cont.resume(null)
+                        }
+                }.onFailure { err ->
+                    Log.w(TAG, "FCM token call unavailable: ${err.message}")
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+        }
     }
 
     suspend fun onNewFcmToken(newToken: String) {
         val clean = newToken.trim()
         if (clean.isEmpty()) return
-        prefs.edit().putString(KEY_PUSH_TOKEN, clean).apply()
+        prefs.edit()
+            .putString(KEY_PUSH_TOKEN, clean)
+            .putBoolean(KEY_TOKEN_IS_REAL, true)
+            .putBoolean(KEY_TOKEN_SYNCED, false)
+            .apply()
+        emitStatus()
         registerCurrentToken()
     }
 
-    suspend fun registerCurrentToken() {
-        val token = getOrCreatePushToken()
-        runCatching {
+    suspend fun registerCurrentToken(userId: Long? = null): Boolean {
+        val realToken = fetchFirebaseTokenOrNull()
+        val token = if (!realToken.isNullOrBlank()) {
+            prefs.edit()
+                .putString(KEY_PUSH_TOKEN, realToken)
+                .putBoolean(KEY_TOKEN_IS_REAL, true)
+                .apply()
+            realToken
+        } else {
+            getOrCreatePushToken()
+        }
+
+        if (isFirebaseConfigured() && userId != null && userId > 0L) {
+            val topic = "user_$userId"
+            val prevTopic = prefs.getString(KEY_SUBSCRIBED_TOPIC, null)
+            runCatching {
+                if (!prevTopic.isNullOrBlank() && prevTopic != topic) {
+                    FirebaseMessaging.getInstance().unsubscribeFromTopic(prevTopic)
+                }
+                FirebaseMessaging.getInstance().subscribeToTopic(topic)
+                prefs.edit().putString(KEY_SUBSCRIBED_TOPIC, topic).apply()
+            }.onFailure { err ->
+                Log.w(TAG, "FCM topic subscribe skipped: ${err.message}")
+            }
+        }
+
+        val synced = runCatching {
             val resp = api.registerDeviceToken(
                 DeviceTokenRegisterBody(
                     pushToken = token,
@@ -102,39 +271,72 @@ class TradePushManager @Inject constructor(
             if (!resp.isSuccessful) {
                 Log.w(TAG, "Device push token registration failed: HTTP ${resp.code()}")
             }
+            resp.isSuccessful
         }.onFailure { err ->
             Log.w(TAG, "Device push token registration skipped: ${err.message}")
-        }
+        }.getOrDefault(false)
+
+        prefs.edit().putBoolean(KEY_TOKEN_SYNCED, synced).apply()
+        emitStatus()
+        return synced
     }
 
-    suspend fun unregisterCurrentToken() {
-        val token = prefs.getString(KEY_PUSH_TOKEN, null) ?: return
-        runCatching {
-            api.unregisterDeviceToken(DeviceTokenUnregisterBody(pushToken = token))
-        }.onFailure { err ->
-            Log.w(TAG, "Device push token unregistration skipped: ${err.message}")
+    suspend fun unregisterCurrentToken(userId: Long? = null) {
+        val token = prefs.getString(KEY_PUSH_TOKEN, null)
+        if (!token.isNullOrBlank()) {
+            withTimeoutOrNull(1500L) {
+                runCatching {
+                    api.unregisterDeviceToken(DeviceTokenUnregisterBody(pushToken = token))
+                }.onFailure { err ->
+                    Log.w(TAG, "Device push token unregistration skipped: ${err.message}")
+                }
+            }
         }
+        val topic = prefs.getString(KEY_SUBSCRIBED_TOPIC, null)
+            ?: userId?.takeIf { it > 0L }?.let { "user_$it" }
+        if (isFirebaseConfigured() && !topic.isNullOrBlank()) {
+            runCatching {
+                FirebaseMessaging.getInstance().unsubscribeFromTopic(topic)
+            }.onFailure { err ->
+                Log.w(TAG, "FCM topic unsubscribe skipped: ${err.message}")
+            }
+        }
+        prefs.edit()
+            .putBoolean(KEY_TOKEN_SYNCED, false)
+            .remove(KEY_SUBSCRIBED_TOPIC)
+            .apply()
+        emitStatus()
+    }
+
+    private fun isInQuietHoursNow(): Boolean {
+        if (!prefs.getBoolean(KEY_QUIET_HOURS, false)) return false
+        val hour = runCatching { LocalTime.now().hour }.getOrDefault(12)
+        return hour !in 8..21 // Quiet hours: 22:00 – 07:59
     }
 
     fun showSystemNotification(
         title: String,
         body: String,
         orderId: Long? = null,
+        ntype: String = "info",
+        bypassQuietHours: Boolean = false,
         notificationId: Int = notifSeq.incrementAndGet()
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
+        if (!hasNotificationPermission()) return
+
+        if (!bypassQuietHours) {
+            val isChat = ntype.equals("new_message", ignoreCase = true)
+            if (isChat && !prefs.getBoolean(KEY_NOTIFY_MESSAGES, true)) return
+            if (!isChat && !prefs.getBoolean(KEY_NOTIFY_ORDERS, true)) return
+            if (isInQuietHoursNow()) return
         }
 
         ensureNotificationChannel()
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            if (orderId != null) putExtra("order_id", orderId)
+            if (orderId != null && orderId > 0L) putExtra(EXTRA_ORDER_ID, orderId)
+            putExtra(EXTRA_NTYPE, ntype)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
@@ -144,10 +346,20 @@ class TradePushManager @Inject constructor(
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_tradelite)
+            .setColor(BRAND_BLUE_COLOR)
             .setContentTitle(title.ifBlank { "SinoRus TradeLite" })
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setCategory(
+                if (ntype.equals("new_message", ignoreCase = true)) {
+                    NotificationCompat.CATEGORY_MESSAGE
+                } else {
+                    NotificationCompat.CATEGORY_STATUS
+                }
+            )
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
@@ -158,5 +370,29 @@ class TradePushManager @Inject constructor(
         }.onFailure { err ->
             Log.w(TAG, "Failed to post system notification: ${err.message}")
         }
+    }
+
+    fun sendTestNotification(lang: String, orderId: Long? = null): Boolean {
+        if (!hasNotificationPermission()) return false
+        val title = pickByLang(
+            lang,
+            "SinoRus TradeLite · 推送测试",
+            "SinoRus TradeLite · Тест уведомлений",
+            "SinoRus TradeLite · Push Test"
+        )
+        val body = pickByLang(
+            lang,
+            "通知通道 tradelite_realtime 正常，点击可直达双语会话",
+            "Канал tradelite_realtime активен. Нажмите, чтобы открыть чат сделки",
+            "Channel tradelite_realtime is active. Tap to open deal chat"
+        )
+        showSystemNotification(
+            title = title,
+            body = body,
+            orderId = orderId,
+            ntype = "new_message",
+            bypassQuietHours = true
+        )
+        return true
     }
 }

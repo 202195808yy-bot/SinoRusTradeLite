@@ -1033,7 +1033,10 @@ fun DocumentsScreen(
                                             )
                                             if (banner.showRemind) {
                                                 TextButton(
-                                                    onClick = { onNavigate(Routes.CHAT) },
+                                                    onClick = {
+                                                        viewModel.openChatForOrder(comp.orderId ?: state.selectedDocOrderId)
+                                                        onNavigate(Routes.CHAT)
+                                                    },
                                                     modifier = Modifier.padding(start = 6.dp)
                                                 ) {
                                                     Text(
@@ -1174,7 +1177,10 @@ fun DocumentsScreen(
                                     }
                                     isMissingOrRejected && !canUploadThis -> {
                                         OutlinedButton(
-                                            onClick = { onNavigate(Routes.CHAT) },
+                                            onClick = {
+                                                viewModel.openChatForOrder(comp.orderId ?: state.selectedDocOrderId)
+                                                onNavigate(Routes.CHAT)
+                                            },
                                             shape = RoundedCornerShape(10.dp),
                                             border = BorderStroke(1.dp, BrandBlueBorder)
                                         ) {

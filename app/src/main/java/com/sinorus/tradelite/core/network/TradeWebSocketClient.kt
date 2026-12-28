@@ -32,6 +32,8 @@ enum class WsConnectionState {
 sealed class WsTradeEvent {
     data class Connected(val userId: Long, val username: String) : WsTradeEvent()
     data class NewMessage(
+        val messageId: Long = 0L,
+        val senderId: Long = 0L,
         val threadId: Long,
         val orderId: Long,
         val orderNumber: String,
@@ -53,6 +55,14 @@ class TradeWebSocketClient @Inject constructor(
     private val sessionManager: SessionManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // Dedicated WebSocket client with infinite read timeout + native OkHttp ping so idle WSS stays alive
+    private val wsOkHttpClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .pingInterval(20, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
 
     private val _state = MutableStateFlow(WsConnectionState.DISCONNECTED)
     val state: StateFlow<WsConnectionState> = _state.asStateFlow()
@@ -117,7 +127,7 @@ class TradeWebSocketClient @Inject constructor(
             .header("Authorization", "Bearer $token")
             .build()
 
-        webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+        webSocket = wsOkHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 reconnectAttempt = 0
                 _state.value = WsConnectionState.CONNECTED
@@ -188,6 +198,8 @@ class TradeWebSocketClient @Inject constructor(
                 )
                 "new_message" -> _events.tryEmit(
                     WsTradeEvent.NewMessage(
+                        messageId = json.optLong("id", 0L),
+                        senderId = json.optLong("sender_id", 0L),
                         threadId = json.optLong("thread_id", 0L),
                         orderId = json.optLong("order_id", 0L),
                         orderNumber = json.optString("order_number", ""),

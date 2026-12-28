@@ -66,14 +66,30 @@ data class TradeUiState(
     val completeness: DocumentCompletenessDto? = null,
     val selectedDocOrderId: Long? = null,
     val selectedPaymentOrderId: Long? = null,
+    val pendingChatOrderId: Long? = null,
     val lastScanResult: ScanResolveResponseDto? = null,
     val payments: List<PaymentDto> = emptyList(),
     val threads: List<MessageThreadDto> = emptyList(),
+    val readWatermarks: Map<Long, Long> = emptyMap(),
     val clientTranslations: Map<Long, String> = emptyMap(),
     val dynamicTranslations: Map<String, String> = emptyMap(),
     val organizations: List<OrganizationDto> = emptyList(),
     val permissions: List<String> = emptyList(),
     val fxRates: FxRatesDto = FxRatesDto()
+)
+
+data class PushDeepLink(
+    val orderId: Long?,
+    val ntype: String,
+    val ts: Long = System.currentTimeMillis()
+)
+
+data class InAppAlertPopup(
+    val id: Long,
+    val title: String,
+    val body: String,
+    val orderId: Long?,
+    val ntype: String
 )
 
 @HiltViewModel
@@ -87,16 +103,31 @@ class TradeAppViewModel @Inject constructor(
     val sessionFlow = repo.sessionFlow
     val baseUrlFlow = repo.baseUrlFlow
     val wsStateFlow: StateFlow<WsConnectionState> = wsClient.state
+    val pushStatusFlow = pushManager.statusFlow
+    private val _pendingPushNav = MutableStateFlow<PushDeepLink?>(null)
+    val pendingPushNav: StateFlow<PushDeepLink?> = _pendingPushNav.asStateFlow()
+    private val _inAppPopup = MutableStateFlow<InAppAlertPopup?>(null)
+    val inAppPopup: StateFlow<InAppAlertPopup?> = _inAppPopup.asStateFlow()
     val syncQueueFlow: StateFlow<List<SyncLogEntity>> = repo.syncQueueFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _uiState = MutableStateFlow(TradeUiState())
+    private val _uiState = MutableStateFlow(
+        TradeUiState(
+            readWatermarks = repo.sessionFlow.value?.let { repo.getChatReadWatermarks(it.userId) } ?: emptyMap()
+        )
+    )
     val uiState: StateFlow<TradeUiState> = _uiState.asStateFlow()
 
     private var bannerAutoDismissJob: Job? = null
     private var errorAutoDismissJob: Job? = null
+    private var popupAutoDismissJob: Job? = null
     private val translatingMsgIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
     private val translatingDynamicKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val notifiedMessageIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+    @Volatile
+    private var hasBaselineThreads: Boolean = false
+    @Volatile
+    private var isChatTabActive: Boolean = false
     private var lastRefreshedAtMs: Long = 0L
     private var hasLoadedOnce: Boolean = false
 
@@ -130,11 +161,24 @@ class TradeAppViewModel @Inject constructor(
         viewModelScope.launch {
             repo.sessionFlow.collect { session ->
                 if (session != null) {
+                    _uiState.update {
+                        it.copy(readWatermarks = repo.getChatReadWatermarks(session.userId))
+                    }
                     wsClient.connect()
-                    pushManager.registerCurrentToken()
+                    pushManager.registerCurrentToken(session.userId)
                 } else {
                     wsClient.disconnect()
-                    pushManager.unregisterCurrentToken()
+                }
+            }
+        }
+        viewModelScope.launch {
+            pushManager.incomingEvents.collect { evt ->
+                if (repo.sessionFlow.value != null) {
+                    pollThreadsSilently()
+                    if (!evt.ntype.equals("new_message", ignoreCase = true)) {
+                        refreshAll()
+                    }
+                    triggerIncomingPopup(evt.title, evt.body, evt.orderId, evt.ntype)
                 }
             }
         }
@@ -142,30 +186,81 @@ class TradeAppViewModel @Inject constructor(
             wsClient.events.collect { event ->
                 when (event) {
                     is WsTradeEvent.NewMessage -> {
+                        val currentUid = repo.sessionFlow.value?.userId ?: -1L
+                        val isOwn = currentUid > 0L && event.senderId == currentUid
+                        val isNew = event.messageId <= 0L || notifiedMessageIds.add(event.messageId)
                         val threadsRes = repo.fetchThreads()
                         if (threadsRes.isSuccess) {
-                            _uiState.update { it.copy(threads = threadsRes.getOrDefault(it.threads)) }
+                            val fresh = threadsRes.getOrDefault(_uiState.value.threads)
+                            fresh.forEach { t -> t.messages.forEach { m -> if (m.id > 0L) notifiedMessageIds.add(m.id) } }
+                            hasBaselineThreads = true
+                            _uiState.update { it.copy(threads = fresh) }
                         }
-                        pushManager.showSystemNotification(
-                            title = event.senderName.ifBlank { "SinoRus TradeLite" },
-                            body = event.bodyOriginal.ifBlank { event.bodyTranslated },
-                            orderId = event.orderId
-                        )
+                        if (!isOwn && isNew) {
+                            val title = event.senderName.ifBlank { "SinoRus TradeLite" }
+                            val body = event.bodyOriginal.ifBlank { event.bodyTranslated }
+                            val oid = event.orderId.takeIf { it > 0L }
+                            pushManager.showSystemNotification(
+                                title = title,
+                                body = body,
+                                orderId = oid,
+                                ntype = "new_message"
+                            )
+                            triggerIncomingPopup(title, body, oid, "new_message")
+                        }
                     }
                     is WsTradeEvent.Notification -> {
+                        val oid = event.orderId.takeIf { it > 0L }
                         refreshAll()
                         pushManager.showSystemNotification(
                             title = event.title,
                             body = event.body,
-                            orderId = event.orderId
+                            orderId = oid,
+                            ntype = "order_update"
                         )
+                        triggerIncomingPopup(event.title, event.body, oid, "order_update")
                     }
                     else -> Unit
                 }
             }
         }
+        // Lightweight live sync fallback so messages appear automatically even if WSS drops or runs on multi-worker proxy
+        viewModelScope.launch {
+            while (true) {
+                delay(if (isChatTabActive) 3500L else 8000L)
+                if (repo.sessionFlow.value != null && _uiState.value.isOnline) {
+                    pollThreadsSilently()
+                }
+            }
+        }
         if (repo.sessionFlow.value != null) {
+            viewModelScope.launch { hydrateFromLocalCache() }
             refreshAll()
+        }
+    }
+
+    private suspend fun hydrateFromLocalCache() {
+        val snap = repo.loadLocalCacheSnapshot()
+        if (
+            snap.requests.isEmpty() &&
+            snap.orders.isEmpty() &&
+            snap.documents.isEmpty() &&
+            snap.threads.isEmpty()
+        ) return
+        _uiState.update { st ->
+            val reqs = if (st.requests.isEmpty()) snap.requests else st.requests
+            val ords = if (st.orders.isEmpty()) snap.orders else st.orders
+            val docs = if (st.documents.isEmpty()) snap.documents else st.documents
+            val thrs = if (st.threads.isEmpty()) snap.threads else st.threads
+            st.copy(
+                requests = reqs,
+                activeRequestId = st.activeRequestId ?: reqs.firstOrNull { it.status != "confirmed" }?.id ?: reqs.firstOrNull()?.id,
+                orders = ords,
+                selectedOrderId = st.selectedOrderId ?: ords.firstOrNull()?.id,
+                documents = docs,
+                selectedDocOrderId = st.selectedDocOrderId ?: ords.firstOrNull()?.id,
+                threads = thrs
+            )
         }
     }
 
@@ -200,6 +295,18 @@ class TradeAppViewModel @Inject constructor(
         _uiState.update { it.copy(bannerMessage = null, errorMessage = null) }
     }
 
+    fun openChatForOrder(orderId: Long?) {
+        _uiState.update { it.copy(pendingChatOrderId = orderId) }
+    }
+
+    fun clearPendingChatOrder() {
+        _uiState.update { it.copy(pendingChatOrderId = null) }
+    }
+
+    fun showToastBanner(message: String) {
+        _uiState.update { it.copy(bannerMessage = message) }
+    }
+
     fun setBaseUrl(url: String) {
         repo.setBaseUrl(url)
         wsClient.disconnect()
@@ -207,21 +314,186 @@ class TradeAppViewModel @Inject constructor(
         refreshAll()
     }
 
+    fun onPushNotificationOpened(orderId: Long?, ntype: String) {
+        _pendingPushNav.value = PushDeepLink(orderId = orderId, ntype = ntype)
+    }
+
+    fun consumePendingPushNav() {
+        _pendingPushNav.value = null
+    }
+
+    fun refreshPushStatus() {
+        pushManager.refreshPermissionStatus()
+    }
+
+    fun setNotifyMessages(enabled: Boolean) {
+        pushManager.setNotifyMessages(enabled)
+    }
+
+    fun setNotifyOrders(enabled: Boolean) {
+        pushManager.setNotifyOrders(enabled)
+    }
+
+    fun setQuietHoursEnabled(enabled: Boolean) {
+        pushManager.setQuietHoursEnabled(enabled)
+    }
+
+    fun syncPushTokenNow() {
+        val uid = repo.sessionFlow.value?.userId
+        viewModelScope.launch {
+            val ok = pushManager.registerCurrentToken(uid)
+            _uiState.update {
+                if (ok) {
+                    it.copy(
+                        bannerMessage = tr(
+                            "推送 Token 已同步到服务器",
+                            "Токен уведомлений синхронизирован с сервером",
+                            "Push token synced with server"
+                        )
+                    )
+                } else {
+                    it.copy(
+                        errorMessage = tr(
+                            "Token 同步未成功，请检查网络或服务地址",
+                            "Не удалось синхронизировать токен уведомлений",
+                            "Push token sync failed"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun sendTestPushNotification(): Boolean {
+        val lang = LocaleHelper.currentLang.value
+        val orderId = _uiState.value.selectedOrderId ?: _uiState.value.orders.firstOrNull()?.id
+        val sent = pushManager.sendTestNotification(lang = lang, orderId = orderId)
+        _uiState.update {
+            if (sent) {
+                it.copy(
+                    bannerMessage = tr(
+                        "已发送测试通知，请在通知栏查看",
+                        "Тестовое уведомление отправлено",
+                        "Test notification sent"
+                    )
+                )
+            } else {
+                it.copy(
+                    errorMessage = tr(
+                        "请先授予系统通知权限",
+                        "Сначала разрешите уведомления",
+                        "Please grant notification permission first"
+                    )
+                )
+            }
+        }
+        return sent
+    }
+
+    fun setChatTabActive(active: Boolean) {
+        isChatTabActive = active
+    }
+
+    fun dismissInAppPopup() {
+        popupAutoDismissJob?.cancel()
+        _inAppPopup.value = null
+    }
+
+    private fun triggerIncomingPopup(title: String, body: String, orderId: Long?, ntype: String) {
+        val cleanTitle = title.ifBlank { "SinoRus TradeLite" }
+        val cleanBody = body.ifBlank { return }
+        _inAppPopup.value = InAppAlertPopup(
+            id = System.currentTimeMillis(),
+            title = cleanTitle,
+            body = cleanBody,
+            orderId = orderId,
+            ntype = ntype
+        )
+        popupAutoDismissJob?.cancel()
+        popupAutoDismissJob = viewModelScope.launch {
+            delay(4500L)
+            _inAppPopup.value = null
+        }
+    }
+
+    private suspend fun pollThreadsSilently() {
+        val currentUid = repo.sessionFlow.value?.userId ?: return
+        val res = repo.fetchThreads()
+        if (!res.isSuccess) return
+        val fresh = res.getOrNull().orEmpty()
+
+        if (!hasBaselineThreads) {
+            fresh.forEach { t ->
+                t.messages.forEach { m -> if (m.id > 0L) notifiedMessageIds.add(m.id) }
+            }
+            hasBaselineThreads = true
+            _uiState.update { it.copy(threads = fresh) }
+            return
+        }
+
+        val newIncoming = mutableListOf<Triple<MessageDto, Long?, String>>()
+        fresh.forEach { t ->
+            t.messages.forEach { m ->
+                if (m.id > 0L && notifiedMessageIds.add(m.id) && (currentUid <= 0L || m.sender != currentUid)) {
+                    newIncoming.add(Triple(m, t.order.takeIf { it > 0L }, t.orderNumber.orEmpty()))
+                }
+            }
+        }
+
+        val prevIds = _uiState.value.threads.map { t -> t.id to t.messages.lastOrNull()?.id }
+        val freshIds = fresh.map { t -> t.id to t.messages.lastOrNull()?.id }
+        if (prevIds != freshIds || fresh.size != _uiState.value.threads.size) {
+            _uiState.update { it.copy(threads = fresh) }
+        }
+
+        val latest = newIncoming.maxByOrNull { it.first.id }
+        if (latest != null) {
+            val (msg, orderId, orderNumber) = latest
+            val senderTitle = msg.senderName?.takeIf { it.isNotBlank() }
+                ?: orderNumber.takeIf { it.isNotBlank() }
+                ?: "SinoRus TradeLite"
+            val body = msg.bodyOriginal.ifBlank { msg.bodyTranslated.orEmpty() }
+            pushManager.showSystemNotification(
+                title = senderTitle,
+                body = body,
+                orderId = orderId,
+                ntype = "new_message"
+            )
+            triggerIncomingPopup(senderTitle, body, orderId, "new_message")
+        }
+    }
+
     fun logout() {
+        val uid = repo.sessionFlow.value?.userId
         wsClient.disconnect()
-        repo.logout()
         refreshJob?.cancel()
+        popupAutoDismissJob?.cancel()
         lastRefreshedAtMs = 0L
         hasLoadedOnce = false
-        _uiState.value = TradeUiState()
+        hasBaselineThreads = false
+        notifiedMessageIds.clear()
+        _inAppPopup.value = null
+        // Unregister device token while JWT Authorization header is still active, then clear session
+        viewModelScope.launch {
+            kotlinx.coroutines.withTimeoutOrNull(1500L) {
+                pushManager.unregisterCurrentToken(uid)
+            }
+            repo.logout()
+            _uiState.value = TradeUiState()
+        }
     }
 
     fun onAccountSwitched() {
         wsClient.disconnect()
         refreshJob?.cancel()
+        popupAutoDismissJob?.cancel()
         lastRefreshedAtMs = 0L
         hasLoadedOnce = false
-        _uiState.value = TradeUiState(isLoading = true)
+        hasBaselineThreads = false
+        notifiedMessageIds.clear()
+        _inAppPopup.value = null
+        val watermarks = repo.sessionFlow.value?.let { repo.getChatReadWatermarks(it.userId) } ?: emptyMap()
+        _uiState.value = TradeUiState(isLoading = true, readWatermarks = watermarks)
         if (repo.sessionFlow.value != null) {
             wsClient.connect()
             refreshAll()
@@ -243,6 +515,10 @@ class TradeAppViewModel @Inject constructor(
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, isManualRefreshing = manual, errorMessage = null) }
+
+            if (_uiState.value.orders.isEmpty() && _uiState.value.requests.isEmpty()) {
+                hydrateFromLocalCache()
+            }
 
             try {
                 // Phase 1: Parallel fetch of Home-critical data so KPIs & tasks render in 1 RTT
@@ -282,7 +558,10 @@ class TradeAppViewModel @Inject constructor(
                     orders.firstOrNull()?.id
                 }
                 val anyOk = dashRes.isSuccess || ordRes.isSuccess || reqRes.isSuccess
-                val errMsg = if (!anyOk) dashRes.exceptionOrNull()?.message else null
+                if (!anyOk) {
+                    hydrateFromLocalCache()
+                }
+                val errMsg = null
                 val orgData = orgRes.getOrNull()
                 if (anyOk) {
                     hasLoadedOnce = true
@@ -339,6 +618,13 @@ class TradeAppViewModel @Inject constructor(
                     )
                 }
 
+                val fetchedThreads = phaseTwo.thrRes.getOrNull()
+                if (fetchedThreads != null) {
+                    fetchedThreads.forEach { t ->
+                        t.messages.forEach { m -> if (m.id > 0L) notifiedMessageIds.add(m.id) }
+                    }
+                    hasBaselineThreads = true
+                }
                 _uiState.update {
                     val keepUserSelection = it.activeRequestId != null &&
                         it.activeRequestId != targetRfq?.id &&
@@ -350,7 +636,7 @@ class TradeAppViewModel @Inject constructor(
                         shipments = phaseTwo.shipRes.getOrDefault(it.shipments),
                         documentTypes = phaseTwo.docTypesRes.getOrDefault(it.documentTypes),
                         completeness = if (targetDocOrder == null) null else (phaseTwo.compRes.getOrNull() ?: it.completeness?.takeIf { c -> c.orderId == targetDocOrder }),
-                        threads = phaseTwo.thrRes.getOrDefault(it.threads),
+                        threads = fetchedThreads ?: it.threads,
                         fxRates = phaseTwo.fxRes.getOrDefault(it.fxRates)
                     )
                 }
@@ -983,6 +1269,10 @@ class TradeAppViewModel @Inject constructor(
                             st.copy(dynamicTranslations = st.dynamicTranslations + (key to joined))
                         }
                     }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    // non-fatal translation error
                 } finally {
                     translatingDynamicKeys.remove(key)
                 }
@@ -994,7 +1284,7 @@ class TradeAppViewModel @Inject constructor(
         if (messages.isEmpty()) return
         val existing = _uiState.value.clientTranslations
         val uiLang = LocaleHelper.currentLang.value
-        messages.forEach { msg ->
+        val toTranslate = messages.takeLast(25).filter { msg ->
             val raw = msg.bodyTranslated?.trim().orEmpty()
             val orig = msg.bodyOriginal.trim()
             val needsTranslation = orig.isNotEmpty() && (
@@ -1002,14 +1292,15 @@ class TradeAppViewModel @Inject constructor(
                     raw.equals(orig, ignoreCase = true) ||
                     raw.startsWith("[Auto ")
                 )
-            if (!needsTranslation) return@forEach
-            if (existing.containsKey(msg.id)) return@forEach
-            if (!translatingMsgIds.add(msg.id)) return@forEach
+            needsTranslation && !existing.containsKey(msg.id) && translatingMsgIds.add(msg.id)
+        }
+        if (toTranslate.isEmpty()) return
 
-            viewModelScope.launch {
+        viewModelScope.launch {
+            toTranslate.forEach { msg ->
                 try {
                     val translated = chatTranslator.translate(
-                        text = orig,
+                        text = msg.bodyOriginal.trim(),
                         srcHint = msg.srcLang,
                         dstHint = msg.dstLang,
                         uiLang = uiLang
@@ -1019,11 +1310,34 @@ class TradeAppViewModel @Inject constructor(
                             st.copy(clientTranslations = st.clientTranslations + (msg.id to translated))
                         }
                     }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    // non-fatal translation error
                 } finally {
                     translatingMsgIds.remove(msg.id)
                 }
             }
         }
+    }
+
+    fun markThreadRead(threadId: Long, lastMessageId: Long) {
+        val uid = repo.sessionFlow.value?.userId ?: return
+        if (lastMessageId <= 0L) return
+        val existing = _uiState.value.readWatermarks[threadId] ?: 0L
+        if (lastMessageId <= existing) return
+        val updated = repo.markThreadRead(uid, threadId, lastMessageId)
+        _uiState.update { it.copy(readWatermarks = updated) }
+    }
+
+    fun markAllThreadsRead() {
+        val uid = repo.sessionFlow.value?.userId ?: return
+        val threadMaxIds = _uiState.value.threads
+            .mapNotNull { t -> t.messages.maxOfOrNull { it.id }?.let { t.id to it } }
+            .toMap()
+        if (threadMaxIds.isEmpty()) return
+        val updated = repo.markAllThreadsRead(uid, threadMaxIds)
+        _uiState.update { it.copy(readWatermarks = updated) }
     }
 
     fun sendMessage(threadId: Long, text: String, srcLang: String = "ru-RU", dstLang: String = "zh-CN") {
@@ -1046,6 +1360,7 @@ class TradeAppViewModel @Inject constructor(
                             bannerMessage = tr("消息已发送并完成翻译", "Сообщение отправлено и переведено", "Message sent & translated")
                         )
                     }
+                    markThreadRead(threadId, sentMsg.id)
                     ensureMessageTranslations(listOf(sentMsg))
                     refreshAll()
                 }

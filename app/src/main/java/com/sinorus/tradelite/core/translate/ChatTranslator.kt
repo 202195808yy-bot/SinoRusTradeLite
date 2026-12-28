@@ -6,9 +6,13 @@ import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -18,6 +22,7 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -28,6 +33,9 @@ class ChatTranslator @Inject constructor() {
 
     private val cache = ConcurrentHashMap<String, String>()
     private val failedModelPairs = ConcurrentHashMap<String, Boolean>()
+    private val mlKitMutex = Mutex()
+    private val mlKitClients = ConcurrentHashMap<String, Translator>()
+    private val mlKitDisabled = AtomicBoolean(false)
 
     // Plain client without AuthAndHostInterceptor so external translation URLs are never rewritten
     // and user JWT tokens are never leaked to third-party services.
@@ -74,40 +82,46 @@ class ChatTranslator @Inject constructor() {
         dstHint: String? = null,
         uiLang: String = "ru"
     ): String? = withContext(Dispatchers.IO) {
-        val clean = text.trim()
-        if (clean.isEmpty()) return@withContext null
+        try {
+            val clean = text.trim()
+            if (clean.isEmpty()) return@withContext null
 
-        val (srcCode, dstCode) = detectDirection(clean, srcHint, dstHint, uiLang)
-        if (srcCode == dstCode) return@withContext null
+            val (srcCode, dstCode) = detectDirection(clean, srcHint, dstHint, uiLang)
+            if (srcCode == dstCode) return@withContext null
 
-        val cacheKey = "$srcCode|$dstCode|$clean"
-        cache[cacheKey]?.let { return@withContext it }
+            val cacheKey = "$srcCode|$dstCode|$clean"
+            cache[cacheKey]?.let { return@withContext it }
 
-        // 1. Instant local trade glossary
-        glossary[clean]?.takeIf { it.isNotBlank() && it != clean }?.let { hit ->
-            cache[cacheKey] = hit
-            return@withContext hit
+            // 1. Instant local trade glossary
+            glossary[clean]?.takeIf { it.isNotBlank() && it != clean }?.let { hit ->
+                cache[cacheKey] = hit
+                return@withContext hit
+            }
+
+            // 2. ML Kit On-Device Translation (offline if downloaded)
+            tryMlKit(clean, srcCode, dstCode)?.let { hit ->
+                cache[cacheKey] = hit
+                return@withContext hit
+            }
+
+            // 3. MyMemory REST API (accessible in CN & RU without VPN)
+            tryMyMemory(clean, srcCode, dstCode)?.let { hit ->
+                cache[cacheKey] = hit
+                return@withContext hit
+            }
+
+            // 4. Google Translate GTX endpoint fallback
+            tryGoogleGtx(clean, srcCode, dstCode)?.let { hit ->
+                cache[cacheKey] = hit
+                return@withContext hit
+            }
+
+            null
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
         }
-
-        // 2. ML Kit On-Device Translation (offline if downloaded)
-        tryMlKit(clean, srcCode, dstCode)?.let { hit ->
-            cache[cacheKey] = hit
-            return@withContext hit
-        }
-
-        // 3. MyMemory REST API (accessible in CN & RU without VPN)
-        tryMyMemory(clean, srcCode, dstCode)?.let { hit ->
-            cache[cacheKey] = hit
-            return@withContext hit
-        }
-
-        // 4. Google Translate GTX endpoint fallback
-        tryGoogleGtx(clean, srcCode, dstCode)?.let { hit ->
-            cache[cacheKey] = hit
-            return@withContext hit
-        }
-
-        null
     }
 
     private fun detectDirection(
@@ -148,44 +162,63 @@ class ChatTranslator @Inject constructor() {
     }
 
     private suspend fun tryMlKit(text: String, srcCode: String, dstCode: String): String? {
+        if (mlKitDisabled.get()) return null
         val mlSrc = toMlKitLang(srcCode) ?: return null
         val mlDst = toMlKitLang(dstCode) ?: return null
         val pairKey = "$mlSrc->$mlDst"
-        val options = TranslatorOptions.Builder()
-            .setSourceLanguage(mlSrc)
-            .setTargetLanguage(mlDst)
-            .build()
-        val translator = Translation.getClient(options)
-        return try {
-            val mgr = RemoteModelManager.getInstance()
-            val srcModel = TranslateRemoteModel.Builder(mlSrc).build()
-            val dstModel = TranslateRemoteModel.Builder(mlDst).build()
-            val srcReady = runCatching { mgr.isModelDownloaded(srcModel).awaitResult() }.getOrDefault(false)
-            val dstReady = runCatching { mgr.isModelDownloaded(dstModel).awaitResult() }.getOrDefault(false)
-
-            if (!srcReady || !dstReady) {
-                if (failedModelPairs.containsKey(pairKey)) return null
-                // Short bounded download attempt so networks unable to reach dl.google.com fall through fast
-                val downloaded = withTimeoutOrNull(2500L) {
-                    runCatching {
-                        translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).awaitResult()
-                        true
-                    }.getOrDefault(false)
-                } ?: false
-                if (!downloaded) {
-                    failedModelPairs[pairKey] = true
-                    return null
+        return mlKitMutex.withLock {
+            if (mlKitDisabled.get()) return@withLock null
+            try {
+                val translator = mlKitClients[pairKey] ?: run {
+                    val options = TranslatorOptions.Builder()
+                        .setSourceLanguage(mlSrc)
+                        .setTargetLanguage(mlDst)
+                        .build()
+                    Translation.getClient(options).also { mlKitClients[pairKey] = it }
                 }
-            }
 
-            val out = withTimeoutOrNull(3000L) {
-                runCatching { translator.translate(text).awaitResult().trim() }.getOrNull()
+                val mgr = RemoteModelManager.getInstance()
+                val srcModel = TranslateRemoteModel.Builder(mlSrc).build()
+                val dstModel = TranslateRemoteModel.Builder(mlDst).build()
+                val srcReady = runCatching { mgr.isModelDownloaded(srcModel).awaitResult() }.getOrDefault(false)
+                val dstReady = runCatching { mgr.isModelDownloaded(dstModel).awaitResult() }.getOrDefault(false)
+
+                if (!srcReady || !dstReady) {
+                    if (failedModelPairs.containsKey(pairKey)) return@withLock null
+                    // Short bounded download attempt so networks unable to reach dl.google.com fall through fast
+                    val downloaded = withTimeoutOrNull(2500L) {
+                        runCatching {
+                            translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).awaitResult()
+                            true
+                        }.getOrDefault(false)
+                    } ?: false
+                    if (!downloaded) {
+                        failedModelPairs[pairKey] = true
+                        return@withLock null
+                    }
+                }
+
+                val out = withTimeoutOrNull(3000L) {
+                    runCatching { translator.translate(text).awaitResult().trim() }.getOrNull()
+                }
+                out?.takeIf { it.isNotEmpty() && !it.equals(text, ignoreCase = true) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: UnsatisfiedLinkError) {
+                mlKitDisabled.set(true)
+                null
+            } catch (_: NoClassDefFoundError) {
+                mlKitDisabled.set(true)
+                null
+            } catch (_: LinkageError) {
+                mlKitDisabled.set(true)
+                null
+            } catch (_: IllegalStateException) {
+                mlKitDisabled.set(true)
+                null
+            } catch (_: Throwable) {
+                null
             }
-            out?.takeIf { it.isNotEmpty() && !it.equals(text, ignoreCase = true) }
-        } catch (_: Throwable) {
-            null
-        } finally {
-            runCatching { translator.close() }
         }
     }
 

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome status-bar silhouette matching the SinoRus TradeLite hexagon & bidirectional arrows mark -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Outer isometric trade hexagon facets -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,2.2 L4.2,6.7 L4.2,9.1 L12,4.6 L15.2,6.4 L17.3,5.2 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M4.2,10.6 L4.2,17.3 L10.9,21.2 L10.9,18.7 L6.3,16.1 L6.3,11.8 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M19.8,10.8 L17.7,12.0 L17.7,16.1 L13.1,18.7 L13.1,21.2 L19.8,17.3 Z" />
+    <!-- Upper-right outgoing arrow -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M8.6,12.6 L16.2,8.2 L15.2,6.5 L20.6,6.4 L18.0,11.2 L17.0,9.5 L9.4,13.9 Z" />
+    <!-- Lower-left return arrow -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M15.4,11.4 L7.8,15.8 L8.8,17.5 L3.4,17.6 L6.0,12.8 L7.0,14.5 L14.6,10.1 Z" />
+</vector>

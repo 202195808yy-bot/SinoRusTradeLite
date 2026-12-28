@@ -41,6 +41,45 @@ interface TradeDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMessages(items: List<MessageEntity>)
 
+    @Query("SELECT * FROM requests ORDER BY id DESC")
+    suspend fun getRequestsOnce(): List<RequestEntity>
+
+    @Query("SELECT * FROM orders ORDER BY id DESC")
+    suspend fun getOrdersOnce(): List<OrderEntity>
+
+    @Query("SELECT * FROM order_stages ORDER BY orderId ASC, id ASC")
+    suspend fun getAllStagesOnce(): List<OrderStageEntity>
+
+    @Query("SELECT * FROM documents ORDER BY id DESC")
+    suspend fun getAllDocumentsOnce(): List<DocumentEntity>
+
+    @Query("SELECT * FROM message_threads ORDER BY id DESC")
+    suspend fun getThreadsOnce(): List<MessageThreadEntity>
+
+    @Query("SELECT * FROM messages ORDER BY id ASC")
+    suspend fun getAllMessagesOnce(): List<MessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertThreads(items: List<MessageThreadEntity>)
+
+    @Query("DELETE FROM requests")
+    suspend fun clearRequests()
+
+    @Query("DELETE FROM orders")
+    suspend fun clearOrders()
+
+    @Query("DELETE FROM order_stages")
+    suspend fun clearStages()
+
+    @Query("DELETE FROM documents")
+    suspend fun clearDocuments()
+
+    @Query("DELETE FROM message_threads")
+    suspend fun clearThreads()
+
+    @Query("DELETE FROM messages")
+    suspend fun clearMessages()
+
     @Query("UPDATE order_stages SET status = 'completed', actualDate = :date WHERE id = :stageId")
     suspend fun completeStage(stageId: Long, date: String)
 }

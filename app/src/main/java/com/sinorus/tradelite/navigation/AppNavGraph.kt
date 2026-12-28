@@ -1,21 +1,47 @@
 package com.sinorus.tradelite.navigation
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -26,7 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -41,11 +67,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.designsystem.BrandBlue
+import com.sinorus.tradelite.core.designsystem.BrandBlueBorder
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
 import com.sinorus.tradelite.core.designsystem.CardBorder
 import com.sinorus.tradelite.core.designsystem.CardWhite
 import com.sinorus.tradelite.core.designsystem.PageBg
 import com.sinorus.tradelite.core.designsystem.StatusRed
+import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.ui.TradeAppViewModel
 import com.sinorus.tradelite.ui.auth.AuthViewModel
@@ -93,17 +121,60 @@ fun AppNavGraph(
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val uiState by sharedViewModel.uiState.collectAsState()
     val session by sharedViewModel.sessionFlow.collectAsState()
+    val pendingPushNav by sharedViewModel.pendingPushNav.collectAsState()
+    val inAppPopup by sharedViewModel.inAppPopup.collectAsState()
     val currentUid = session?.userId ?: -1L
-    val incomingMsgCount = uiState.threads.sumOf { t ->
-        t.messages.count { currentUid <= 0L || it.sender != currentUid }
+    var requestedNotifPerm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentRoute) {
+        sharedViewModel.setChatTabActive(currentRoute == Routes.CHAT)
     }
-    var seenIncomingCount by remember(currentUid) { mutableIntStateOf(0) }
-    LaunchedEffect(currentRoute, incomingMsgCount) {
-        if (currentRoute == Routes.CHAT) {
-            seenIncomingCount = incomingMsgCount
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        sharedViewModel.refreshPushStatus()
+    }
+
+    LaunchedEffect(session?.userId) {
+        if (session != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !requestedNotifPerm) {
+            requestedNotifPerm = true
+            val granted = sharedViewModel.pushStatusFlow.value.hasPermission
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
-    val msgCount = if (currentRoute == Routes.CHAT) 0 else (incomingMsgCount - seenIncomingCount).coerceAtLeast(0)
+
+    LaunchedEffect(pendingPushNav, session?.userId) {
+        val link = pendingPushNav
+        if (link != null && session != null) {
+            if (link.orderId != null && link.orderId > 0L) {
+                sharedViewModel.selectOrder(link.orderId)
+            }
+            val targetRoute = when {
+                link.ntype.equals("new_message", ignoreCase = true) -> {
+                    sharedViewModel.openChatForOrder(link.orderId)
+                    Routes.CHAT
+                }
+                link.orderId != null && link.orderId > 0L -> Routes.ORDER_DETAIL
+                else -> Routes.HOME
+            }
+            navController.navigate(targetRoute) {
+                popUpTo(Routes.HOME) { inclusive = false }
+                launchSingleTop = true
+            }
+            sharedViewModel.consumePendingPushNav()
+        }
+    }
+    val msgCount = if (currentUid <= 0L) {
+        0
+    } else {
+        uiState.threads.sumOf { t ->
+            val watermark = uiState.readWatermarks[t.id] ?: 0L
+            t.messages.count { it.sender != currentUid && it.id > watermark }
+        }
+    }
 
     val navItemColors = NavigationBarItemDefaults.colors(
         selectedIconColor = BrandBlue,
@@ -113,6 +184,7 @@ fun AppNavGraph(
         unselectedTextColor = TextMuted
     )
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = PageBg,
         bottomBar = {
@@ -163,7 +235,10 @@ fun AppNavGraph(
                             )
                             NavigationBarItem(
                                 selected = currentRoute == Routes.CHAT,
-                                onClick = { navigateTab(Routes.CHAT) },
+                                onClick = {
+                                    sharedViewModel.clearPendingChatOrder()
+                                    navigateTab(Routes.CHAT)
+                                },
                                 icon = {
                                     BadgedBox(badge = {
                                         if (msgCount > 0) {
@@ -191,9 +266,12 @@ fun AppNavGraph(
             }
         }
     ) { innerPadding ->
+        val initialStart = remember {
+            if (sharedViewModel.sessionFlow.value != null) Routes.HOME else Routes.LOGIN
+        }
         NavHost(
             navController = navController,
-            startDestination = Routes.LOGIN,
+            startDestination = initialStart,
             modifier = Modifier
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
@@ -301,7 +379,19 @@ fun AppNavGraph(
                 }
             }
             composable(Routes.CHAT) {
-                ScreenSurface { ChatScreen(viewModel = sharedViewModel) }
+                ScreenSurface {
+                    ChatScreen(
+                        viewModel = sharedViewModel,
+                        onOpenOrder = { orderId ->
+                            sharedViewModel.selectOrder(orderId)
+                            navController.navigate(Routes.ORDER_DETAIL) { launchSingleTop = true }
+                        },
+                        onOpenDocs = { orderId ->
+                            sharedViewModel.selectDocOrder(orderId)
+                            navController.navigate(Routes.DOCUMENTS) { launchSingleTop = true }
+                        }
+                    )
+                }
             }
             composable(Routes.SYNC) {
                 ScreenSurface { OfflineSyncScreen(viewModel = sharedViewModel, onBack = { navController.popBackStack() }) }
@@ -332,6 +422,90 @@ fun AppNavGraph(
                 }
             }
         }
+    }
+
+    // Floating in-app heads-up notification banner (works reliably on HyperOS/MIUI even in foreground)
+    AnimatedVisibility(
+        visible = inAppPopup != null && showBottomBar,
+        enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+        exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        val popup = inAppPopup
+        if (popup != null) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = CardWhite,
+                border = BorderStroke(1.dp, BrandBlueBorder),
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable {
+                        sharedViewModel.dismissInAppPopup()
+                        sharedViewModel.onPushNotificationOpened(popup.orderId, popup.ntype)
+                    }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(BrandBlueSoft, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (popup.ntype.equals("new_message", ignoreCase = true)) {
+                                Icons.Outlined.ChatBubbleOutline
+                            } else {
+                                Icons.Outlined.NotificationsActive
+                            },
+                            contentDescription = null,
+                            tint = BrandBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = popup.title,
+                            color = TextMain,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = popup.body,
+                            color = TextMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = { sharedViewModel.dismissInAppPopup() },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Dismiss",
+                            tint = TextMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
     }
 }
 

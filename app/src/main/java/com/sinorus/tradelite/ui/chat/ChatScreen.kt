@@ -1,8 +1,17 @@
 package com.sinorus.tradelite.ui.chat
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,22 +29,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,20 +57,22 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +80,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.designsystem.BrandBlue
@@ -74,64 +90,660 @@ import com.sinorus.tradelite.core.designsystem.CardBorder
 import com.sinorus.tradelite.core.designsystem.CardWhite
 import com.sinorus.tradelite.core.designsystem.PageBg
 import com.sinorus.tradelite.core.designsystem.PillBadge
+import com.sinorus.tradelite.core.designsystem.StatusAmber
+import com.sinorus.tradelite.core.designsystem.StatusAmberSoft
+import com.sinorus.tradelite.core.designsystem.StatusGreen
+import com.sinorus.tradelite.core.designsystem.StatusGreenSoft
+import com.sinorus.tradelite.core.designsystem.StatusRed
+import com.sinorus.tradelite.core.designsystem.StatusRedSoft
 import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.core.localizePersonName
+import com.sinorus.tradelite.core.localizedRole
+import com.sinorus.tradelite.core.localizedStage
+import com.sinorus.tradelite.core.localizedStatus
 import com.sinorus.tradelite.core.network.MessageDto
+import com.sinorus.tradelite.core.network.MessageThreadDto
+import com.sinorus.tradelite.core.network.OrderDto
+import com.sinorus.tradelite.core.network.WsConnectionState
 import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.pickTranslatedTitle
 import com.sinorus.tradelite.ui.TradeAppViewModel
+import com.sinorus.tradelite.ui.TradeUiState
+import kotlinx.coroutines.launch
 
 @Composable
-fun ChatScreen(viewModel: TradeAppViewModel) {
+fun ChatScreen(
+    viewModel: TradeAppViewModel,
+    onOpenOrder: (Long) -> Unit = {},
+    onOpenDocs: (Long) -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsState()
     val session by viewModel.sessionFlow.collectAsState()
+    val wsState by viewModel.wsStateFlow.collectAsState()
     val lang by LocaleHelper.currentLang.collectAsState()
     val currentUserId = session?.userId ?: -1L
     val roleCode = session?.roleCode?.lowercase().orEmpty()
 
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
+    var activeThreadId by remember { mutableStateOf<Long?>(null) }
 
-    var selectedThreadId by remember { mutableStateOf<Long?>(null) }
-    var threadMenuExpanded by remember { mutableStateOf(false) }
-    var threadSearchQuery by remember { mutableStateOf("") }
+    // Direct entry from OrderDetail, Documents, or Push Notification deep link
+    LaunchedEffect(state.pendingChatOrderId, state.threads) {
+        val targetOrderId = state.pendingChatOrderId ?: return@LaunchedEffect
+        val matched = state.threads.firstOrNull { it.order == targetOrderId }
+            ?: state.orders.firstOrNull { it.id == targetOrderId }?.let { ord ->
+                state.threads.firstOrNull { it.orderNumber == ord.number }
+            }
+        if (matched != null) {
+            activeThreadId = matched.id
+            viewModel.clearPendingChatOrder()
+        } else if (state.threads.isNotEmpty() && !state.isLoading) {
+            viewModel.clearPendingChatOrder()
+        }
+    }
+
+    val activeThread = remember(state.threads, activeThreadId) {
+        activeThreadId?.let { id -> state.threads.firstOrNull { it.id == id } }
+    }
+
+    if (activeThread == null) {
+        ChatInboxView(
+            state = state,
+            wsState = wsState,
+            lang = lang,
+            currentUserId = currentUserId,
+            roleCode = roleCode,
+            onRefresh = { viewModel.refreshAll(manual = true) },
+            onMarkAllRead = { viewModel.markAllThreadsRead() },
+            onOpenThread = { activeThreadId = it.id }
+        )
+    } else {
+        ChatRoomView(
+            viewModel = viewModel,
+            state = state,
+            thread = activeThread,
+            wsState = wsState,
+            lang = lang,
+            currentUserId = currentUserId,
+            roleCode = roleCode,
+            onBack = { activeThreadId = null },
+            onOpenOrder = onOpenOrder,
+            onOpenDocs = onOpenDocs
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatInboxView(
+    state: TradeUiState,
+    wsState: WsConnectionState,
+    lang: String,
+    currentUserId: Long,
+    roleCode: String,
+    onRefresh: () -> Unit,
+    onMarkAllRead: () -> Unit,
+    onOpenThread: (MessageThreadDto) -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    var unreadOnly by remember { mutableStateOf(false) }
+
+    fun unreadCount(t: MessageThreadDto): Int {
+        if (currentUserId <= 0L) return 0
+        val wm = state.readWatermarks[t.id] ?: 0L
+        return t.messages.count { it.sender != currentUserId && it.id > wm }
+    }
+
+    val totalUnread = state.threads.sumOf { unreadCount(it) }
+    val unreadThreadCount = state.threads.count { unreadCount(it) > 0 }
+    val q = searchQuery.trim().lowercase()
+
+    val sortedThreads = remember(state.threads, state.orders, state.readWatermarks, currentUserId, q, unreadOnly) {
+        state.threads
+            .filter { t ->
+                if (unreadOnly && unreadCount(t) == 0) return@filter false
+                if (q.isEmpty()) return@filter true
+                val ord = state.orders.firstOrNull { it.id == t.order || it.number == t.orderNumber }
+                val lastMsg = t.messages.lastOrNull()
+                (t.orderNumber ?: "").lowercase().contains(q) ||
+                    t.subject.lowercase().contains(q) ||
+                    (ord?.requestTitle ?: "").lowercase().contains(q) ||
+                    (ord?.requestTitleTranslated ?: "").lowercase().contains(q) ||
+                    (ord?.supplierCompanyCn ?: "").lowercase().contains(q) ||
+                    (ord?.supplierCompanyRu ?: "").lowercase().contains(q) ||
+                    (ord?.buyerCompanyCn ?: "").lowercase().contains(q) ||
+                    (ord?.buyerCompanyRu ?: "").lowercase().contains(q) ||
+                    (lastMsg?.bodyOriginal ?: "").lowercase().contains(q)
+            }
+            .sortedWith(
+                compareByDescending<MessageThreadDto> { unreadCount(it) > 0 }
+                    .thenByDescending { it.messages.lastOrNull()?.createdAt.orEmpty() }
+                    .thenByDescending { it.messages.maxOfOrNull { m -> m.id } ?: 0L }
+                    .thenByDescending { it.id }
+            )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PageBg)
+    ) {
+        // Top Inbox Header
+        Surface(
+            color = CardWhite,
+            shadowElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = pickByLang(lang, "消息", "Сообщения", "Messages"),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = TextMain
+                        )
+                        val (pillBg, pillFg, pillText) = when {
+                            !state.isOnline -> Triple(
+                                StatusAmberSoft,
+                                StatusAmber,
+                                pickByLang(lang, "离线", "Офлайн", "Offline")
+                            )
+                            wsState == WsConnectionState.CONNECTED -> Triple(
+                                StatusGreenSoft,
+                                StatusGreen,
+                                pickByLang(lang, "实时", "Онлайн", "Live")
+                            )
+                            else -> Triple(
+                                BrandBlueSoft,
+                                BrandBlue,
+                                pickByLang(lang, "在线", "В сети", "Online")
+                            )
+                        }
+                        Surface(shape = RoundedCornerShape(999.dp), color = pillBg) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .background(pillFg, CircleShape)
+                                )
+                                Text(
+                                    text = pillText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = pillFg
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (totalUnread > 0) {
+                            IconButton(
+                                onClick = onMarkAllRead,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DoneAll,
+                                    contentDescription = pickByLang(lang, "全部已读", "Прочитать все", "Mark all read"),
+                                    tint = BrandBlue,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onRefresh,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "Refresh",
+                                tint = BrandBlue,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Search Bar
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(
+                            pickByLang(
+                                lang,
+                                "搜索订单号、商品、企业或聊天内容...",
+                                "Поиск по заказу, товару, компании...",
+                                "Search order, product, company or message..."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = null,
+                                    tint = TextMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = PageBg,
+                        unfocusedContainerColor = PageBg,
+                        unfocusedBorderColor = CardBorder,
+                        focusedBorderColor = BrandBlue
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Filter Pills: All / Unread
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = !unreadOnly,
+                        onClick = { unreadOnly = false },
+                        label = {
+                            Text(
+                                pickByLang(
+                                    lang,
+                                    "全部 (${state.threads.size})",
+                                    "Все (${state.threads.size})",
+                                    "All (${state.threads.size})"
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BrandBlueSoft,
+                            selectedLabelColor = BrandBlue
+                        )
+                    )
+                    FilterChip(
+                        selected = unreadOnly,
+                        onClick = { unreadOnly = true },
+                        label = {
+                            Text(
+                                pickByLang(
+                                    lang,
+                                    "未读 ($unreadThreadCount)",
+                                    "Непрочит. ($unreadThreadCount)",
+                                    "Unread ($unreadThreadCount)"
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = if (totalUnread > 0) StatusRedSoft else BrandBlueSoft,
+                            selectedLabelColor = if (totalUnread > 0) StatusRed else BrandBlue
+                        )
+                    )
+                    if (totalUnread > 0) {
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = pickByLang(
+                                lang,
+                                "共 $totalUnread 条未读",
+                                "$totalUnread нов. сообщ.",
+                                "$totalUnread unread"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StatusRed,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        // Conversation List with Pull-to-Refresh
+        PullToRefreshBox(
+            isRefreshing = state.isManualRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            if (sortedThreads.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Forum,
+                            contentDescription = null,
+                            tint = BrandBlue.copy(alpha = 0.45f),
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Text(
+                            text = when {
+                                unreadOnly -> pickByLang(lang, "已全部读完，暂无未读会话", "Все сообщения прочитаны", "All caught up — no unread threads")
+                                q.isNotEmpty() -> pickByLang(lang, "未找到匹配的会话", "Диалоги не найдены", "No matching conversations")
+                                else -> stringResource(R.string.chat_empty_hint)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = TextMain,
+                            textAlign = TextAlign.Center
+                        )
+                        if (!unreadOnly && q.isEmpty()) {
+                            Text(
+                                text = pickByLang(
+                                    lang,
+                                    "订单确认后将自动生成中俄双语交易会话",
+                                    "Двуязычный чат создаётся автоматически для каждого заказа",
+                                    "Bilingual deal chats are created automatically for each order"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(sortedThreads, key = { idx, item -> "${item.id}_$idx" }) { _, item ->
+                        val ord = state.orders.firstOrNull { it.id == item.order || it.number == item.orderNumber }
+                        val unread = unreadCount(item)
+                        ConversationRowCard(
+                            thread = item,
+                            order = ord,
+                            unread = unread,
+                            lang = lang,
+                            roleCode = roleCode,
+                            onClick = { onOpenThread(item) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConversationRowCard(
+    thread: MessageThreadDto,
+    order: OrderDto?,
+    unread: Int,
+    lang: String,
+    roleCode: String,
+    onClick: () -> Unit
+) {
+    val orderCode = thread.orderNumber?.takeIf { it.isNotBlank() }
+        ?: thread.subject.substringAfterLast(" ")
+        ?: pickByLang(lang, "双语会话", "Чат", "Chat")
+    val product = order?.let {
+        pickTranslatedTitle(lang, it.requestTitle, it.requestTitleTranslated, "")
+    }.orEmpty()
+    val counterparty = order?.let {
+        if (roleCode == "supplier") pickByLang(lang, it.buyerCompanyCn, it.buyerCompanyRu, "")
+        else pickByLang(lang, it.supplierCompanyCn, it.supplierCompanyRu, "")
+    }.orEmpty()
+    val subtitle = listOf(product, counterparty).filter { it.isNotBlank() }.joinToString(" · ")
+    val avatarChar = (counterparty.ifBlank { product.ifBlank { orderCode } })
+        .trim()
+        .firstOrNull()
+        ?.uppercaseChar()
+        ?.toString() ?: "S"
+
+    val lastMsg = thread.messages.lastOrNull()
+    val lastTime = formatChatTime(lastMsg?.createdAt)
+    val lastPreview = if (lastMsg != null) {
+        val sender = lastMsg.senderName?.takeIf { it.isNotBlank() }?.let { localizePersonName(lang, it) }
+        val text = lastMsg.bodyOriginal.trim().replace("\n", " ")
+        if (!sender.isNullOrBlank()) "$sender: $text" else text
+    } else {
+        pickByLang(lang, "暂无消息，点击开始双语沟通", "Сообщений пока нет", "No messages yet")
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = CardWhite,
+        border = BorderStroke(1.dp, if (unread > 0) BrandBlueBorder else CardBorder),
+        shadowElevation = if (unread > 0) 2.dp else 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Avatar with floating unread count badge
+            Box(modifier = Modifier.size(48.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .align(Alignment.BottomStart)
+                        .background(if (unread > 0) BrandBlue else BrandBlueSoft, RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = avatarChar,
+                        color = if (unread > 0) Color.White else BrandBlue,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                }
+                if (unread > 0) {
+                    Surface(
+                        shape = CircleShape,
+                        color = StatusRed,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .heightIn(min = 18.dp)
+                    ) {
+                        Text(
+                            text = if (unread > 99) "99+" else "$unread",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = orderCode,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = TextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (order != null) {
+                        PillBadge(
+                            text = localizedStatus(order.status),
+                            bg = when (order.status.lowercase()) {
+                                "completed", "delivered" -> StatusGreenSoft
+                                "disputed", "cancelled" -> StatusRedSoft
+                                else -> BrandBlueSoft
+                            },
+                            fg = when (order.status.lowercase()) {
+                                "completed", "delivered" -> StatusGreen
+                                "disputed", "cancelled" -> StatusRed
+                                else -> BrandBlue
+                            }
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (lastTime.isNotEmpty()) {
+                        Text(
+                            text = lastTime,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (unread > 0) BrandBlue else TextMuted,
+                            fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = lastPreview,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (unread > 0) TextMain else TextMuted,
+                        fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (thread.messages.isNotEmpty()) {
+                        Text(
+                            text = "${thread.messages.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted.copy(alpha = 0.7f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatRoomView(
+    viewModel: TradeAppViewModel,
+    state: TradeUiState,
+    thread: MessageThreadDto,
+    wsState: WsConnectionState,
+    lang: String,
+    currentUserId: Long,
+    roleCode: String,
+    onBack: () -> Unit,
+    onOpenOrder: (Long) -> Unit,
+    onOpenDocs: (Long) -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+
     var showTranslations by remember { mutableStateOf(true) }
     var draft by remember { mutableStateOf(TextFieldValue("")) }
 
-    val preferredOrderId = state.selectedDocOrderId ?: state.selectedOrderId
-    val thread = remember(state.threads, selectedThreadId, preferredOrderId) {
-        state.threads.firstOrNull { it.id == selectedThreadId }
-            ?: preferredOrderId?.let { oid -> state.threads.firstOrNull { it.order == oid } }
-            ?: state.threads.firstOrNull()
-    }
     val linkedOrder = remember(state.orders, thread) {
-        state.orders.firstOrNull { it.id == thread?.order || it.number == thread?.orderNumber }
+        state.orders.firstOrNull { it.id == thread.order || it.number == thread.orderNumber }
     }
-    val msgs = thread?.messages.orEmpty()
+    val msgs = thread.messages
     val reversedMsgs = remember(msgs) { msgs.asReversed() }
+    val activeMaxMsgId = remember(msgs) { msgs.maxOfOrNull { it.id } ?: 0L }
     val listState = rememberLazyListState()
+    val showScrollToBottom by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 2 }
+    }
 
-    LaunchedEffect(thread?.id) {
+    LaunchedEffect(thread.id) {
         if (reversedMsgs.isNotEmpty()) {
             listState.scrollToItem(0)
         }
     }
 
+    LaunchedEffect(thread.id, activeMaxMsgId) {
+        if (activeMaxMsgId > 0L) {
+            viewModel.markThreadRead(thread.id, activeMaxMsgId)
+        }
+    }
+
     LaunchedEffect(reversedMsgs.firstOrNull()?.id) {
-        if (reversedMsgs.isNotEmpty()) {
+        if (reversedMsgs.isNotEmpty() && listState.firstVisibleItemIndex <= 2) {
             listState.animateScrollToItem(0)
         }
     }
 
-    LaunchedEffect(thread?.id, msgs, showTranslations) {
+    LaunchedEffect(thread.id, msgs, showTranslations) {
         if (showTranslations && msgs.isNotEmpty()) {
             viewModel.ensureMessageTranslations(msgs)
         }
     }
 
-    val orderCode = thread?.orderNumber?.takeIf { it.isNotBlank() }
-        ?: thread?.subject?.substringAfterLast(" ")
+    val orderCode = thread.orderNumber?.takeIf { it.isNotBlank() }
+        ?: thread.subject.substringAfterLast(" ")
         ?: pickByLang(lang, "双语会话", "Двуязычный чат", "Deal Chat")
 
     val contextSubtitle = remember(linkedOrder, roleCode, lang) {
@@ -149,8 +761,30 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
         }
     }
 
-    val quickPhrases = remember(lang, roleCode) {
-        roleQuickPhrases(roleCode, lang)
+    val quickPhrases = remember(lang, roleCode) { roleQuickPhrases(roleCode, lang) }
+
+    val draftDirectionBadge = remember(draft.text, lang) {
+        val t = draft.text.trim()
+        if (t.isEmpty()) null
+        else {
+            val hasCjk = t.any { it.code in 0x4E00..0x9FFF }
+            val hasCyrillic = t.any { it.code in 0x0400..0x04FF }
+            when {
+                hasCjk -> "中→俄"
+                hasCyrillic -> "俄→中"
+                else -> if (lang == "zh") "EN→中" else "EN→RU"
+            }
+        }
+    }
+
+    val copyMessage: (MessageDto) -> Unit = { msg ->
+        val tr = resolveDisplayTranslation(msg, state.clientTranslations[msg.id])
+        val content = if (!tr.isNullOrBlank()) "${msg.bodyOriginal}\n$tr" else msg.bodyOriginal
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("SinoRus TradeLite", content))
+        viewModel.showToastBanner(
+            pickByLang(lang, "已复制消息内容", "Сообщение скопировано", "Message copied")
+        )
     }
 
     Column(
@@ -159,206 +793,379 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
             .background(PageBg)
             .imePadding()
     ) {
-        // Unified Single-Row IM Header (reclaims chat viewport & removes duplicate order code)
+        // Unified Room Top Bar with Back Button
         Surface(
             color = CardWhite,
             shadowElevation = 1.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = state.threads.size > 1) { threadMenuExpanded = true }
-                        .padding(end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(38.dp)
                     ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = TextMain
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = orderCode,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = TextMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(
+                                        when {
+                                            !state.isOnline -> StatusAmber
+                                            wsState == WsConnectionState.CONNECTED -> StatusGreen
+                                            else -> BrandBlue
+                                        },
+                                        CircleShape
+                                    )
+                            )
+                        }
                         Text(
-                            text = orderCode,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = TextMain,
+                            text = contextSubtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (state.threads.size > 1) {
-                            Icon(
-                                imageVector = Icons.Outlined.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = BrandBlue,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            PillBadge(
-                                text = "${state.threads.size}",
-                                bg = BrandBlueSoft,
-                                fg = BrandBlue
-                            )
-                        }
                     }
-                    Text(
-                        text = contextSubtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (showTranslations) BrandBlueSoft else PageBg,
-                        border = BorderStroke(1.dp, if (showTranslations) BrandBlueBorder else CardBorder),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable { showTranslations = !showTranslations }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (showTranslations) BrandBlueSoft else PageBg,
+                            border = BorderStroke(1.dp, if (showTranslations) BrandBlueBorder else CardBorder),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { showTranslations = !showTranslations }
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Translate,
-                                contentDescription = null,
-                                tint = if (showTranslations) BrandBlue else TextMuted,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = pickByLang(
-                                    lang,
-                                    if (showTranslations) "译文开" else "译文关",
-                                    if (showTranslations) "Перевод" else "Скрыт",
-                                    if (showTranslations) "Trans ON" else "Trans OFF"
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (showTranslations) BrandBlue else TextMuted,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = { viewModel.refreshAll() },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "Refresh",
-                            tint = BrandBlue,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Message Stream (Left/Right IM Bubbles with Date Separators)
-        if (msgs.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Forum,
-                        contentDescription = null,
-                        tint = BrandBlue.copy(alpha = 0.45f),
-                        modifier = Modifier.size(36.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.chat_empty_hint),
-                        color = TextMain,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = pickByLang(
-                            lang,
-                            "发送中文或俄文消息后将自动双语互译",
-                            "Сообщения RU и ZH переводятся автоматически",
-                            "Messages in RU or ZH are auto-translated"
-                        ),
-                        color = TextMuted,
-                        style = MaterialTheme.typography.labelSmall,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                reverseLayout = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                itemsIndexed(reversedMsgs, key = { _, m -> m.id }) { idx, msg ->
-                    val isMine = currentUserId > 0 && msg.sender == currentUserId
-                    val msgDate = extractChatDate(msg.createdAt)
-                    // Because reverseLayout = true, idx + 1 is the chronologically older message visually above idx
-                    val olderDate = extractChatDate(reversedMsgs.getOrNull(idx + 1)?.createdAt)
-                    val showDateHeader = msgDate.isNotEmpty() && msgDate != olderDate
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (showDateHeader) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = CardBorder.copy(alpha = 0.55f)
-                                ) {
-                                    Text(
-                                        text = msgDate,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextMuted,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.Translate,
+                                    contentDescription = null,
+                                    tint = if (showTranslations) BrandBlue else TextMuted,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = pickByLang(
+                                        lang,
+                                        if (showTranslations) "译文开" else "译文关",
+                                        if (showTranslations) "Перевод" else "Скрыт",
+                                        if (showTranslations) "Trans" else "OFF"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (showTranslations) BrandBlue else TextMuted,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
-                        ChatBubbleItem(
-                            msg = msg,
-                            isMine = isMine,
-                            lang = lang,
-                            showTranslation = showTranslations,
-                            clientTranslation = state.clientTranslations[msg.id]
+                        IconButton(
+                            onClick = { viewModel.refreshAll() },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "Refresh",
+                                tint = BrandBlue,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Order Context Strip (1-tap jump to Order Detail & Documents)
+                if (linkedOrder != null) {
+                    val doneCount = linkedOrder.stages.count { it.status == "completed" }
+                    val totalCount = linkedOrder.stages.size
+                    val nextStage = linkedOrder.stages.firstOrNull { it.status != "completed" }
+                    HorizontalDivider(color = CardBorder.copy(alpha = 0.55f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(PageBg.copy(alpha = 0.65f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PillBadge(
+                            text = localizedStatus(linkedOrder.status),
+                            bg = when (linkedOrder.status.lowercase()) {
+                                "completed", "delivered" -> StatusGreenSoft
+                                "disputed", "cancelled" -> StatusRedSoft
+                                else -> BrandBlueSoft
+                            },
+                            fg = when (linkedOrder.status.lowercase()) {
+                                "completed", "delivered" -> StatusGreen
+                                "disputed", "cancelled" -> StatusRed
+                                else -> BrandBlue
+                            }
+                        )
+                        val stageSummary = if (totalCount > 0) {
+                            val stageName = nextStage?.let { localizedStage(it.stageCode) }
+                                ?: pickByLang(lang, "已全部完成", "Завершено", "All done")
+                            "$doneCount/$totalCount · $stageName"
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = stageSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = CardWhite,
+                            border = BorderStroke(1.dp, CardBorder),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onOpenOrder(linkedOrder.id) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Inventory2,
+                                    contentDescription = null,
+                                    tint = BrandBlue,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = pickByLang(lang, "订单", "Заказ", "Order"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = BrandBlue,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = CardWhite,
+                            border = BorderStroke(1.dp, CardBorder),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onOpenDocs(linkedOrder.id) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Description,
+                                    contentDescription = null,
+                                    tint = BrandBlue,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = pickByLang(lang, "单证", "Док.", "Docs"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = BrandBlue,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Transient feedback banner (e.g., copied message toast)
+        AnimatedVisibility(visible = !state.bannerMessage.isNullOrBlank()) {
+            Surface(
+                color = StatusGreenSoft,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { viewModel.clearBanner() }
+            ) {
+                Text(
+                    text = state.bannerMessage.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StatusGreen,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        // Message Stream + Floating Scroll-to-Bottom Pill
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            if (msgs.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Forum,
+                            contentDescription = null,
+                            tint = BrandBlue.copy(alpha = 0.45f),
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.chat_empty_hint),
+                            color = TextMain,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = pickByLang(
+                                lang,
+                                "发送中文或俄文消息后将自动双语互译",
+                                "Сообщения RU и ZH переводятся автоматически",
+                                "Messages in RU or ZH are auto-translated"
+                            ),
+                            color = TextMuted,
+                            style = MaterialTheme.typography.labelSmall,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    reverseLayout = true,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    itemsIndexed(reversedMsgs, key = { idx, m -> "${m.id}_$idx" }) { idx, msg ->
+                        val isMine = currentUserId > 0 && msg.sender == currentUserId
+                        val msgDate = extractChatDate(msg.createdAt)
+                        val olderDate = extractChatDate(reversedMsgs.getOrNull(idx + 1)?.createdAt)
+                        val showDateHeader = msgDate.isNotEmpty() && msgDate != olderDate
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (showDateHeader) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = CardBorder.copy(alpha = 0.55f)
+                                    ) {
+                                        Text(
+                                            text = msgDate,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextMuted,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            ChatBubbleItem(
+                                msg = msg,
+                                isMine = isMine,
+                                lang = lang,
+                                showTranslation = showTranslations,
+                                clientTranslation = state.clientTranslations[msg.id],
+                                onLongPressCopy = { copyMessage(msg) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showScrollToBottom,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 14.dp, bottom = 12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = CardWhite,
+                    border = BorderStroke(1.dp, BrandBlueBorder),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable {
+                            scope.launch { listState.animateScrollToItem(0) }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = BrandBlue,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = pickByLang(lang, "回到底部", "Вниз", "Latest"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrandBlue
                         )
                     }
                 }
             }
         }
 
-        // Bottom Composer Area (Quick Phrases + Rounded Input + Circular Send Button)
+        // Bottom Composer Area
         Surface(
             color = CardWhite,
             shadowElevation = 4.dp,
@@ -374,12 +1181,30 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (draftDirectionBadge != null) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = BrandBlue,
+                            modifier = Modifier.padding(end = 2.dp)
+                        ) {
+                            Text(
+                                text = draftDirectionBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     quickPhrases.forEach { phrase ->
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = BrandBlueSoft.copy(alpha = 0.6f),
+                            color = BrandBlueSoft.copy(alpha = 0.65f),
                             border = BorderStroke(1.dp, BrandBlueBorder),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
@@ -425,7 +1250,7 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
                         ),
                         maxLines = 3
                     )
-                    val sendEnabled = draft.text.isNotBlank() && !state.isLoading && thread != null
+                    val sendEnabled = draft.text.isNotBlank() && !state.isLoading
                     Surface(
                         shape = CircleShape,
                         color = if (sendEnabled) BrandBlue else CardBorder,
@@ -435,7 +1260,7 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
                             .clip(CircleShape)
                             .clickable(enabled = sendEnabled) {
                                 val text = draft.text.trim()
-                                if (text.isNotEmpty() && thread != null) {
+                                if (text.isNotEmpty()) {
                                     val hasCjk = text.any { it.code in 0x4E00..0x9FFF }
                                     val hasCyrillic = text.any { it.code in 0x0400..0x04FF }
                                     val (srcLang, dstLang) = when {
@@ -445,7 +1270,6 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
                                     }
                                     draft = TextFieldValue("")
                                     focusManager.clearFocus()
-                                    keyboardController?.hide()
                                     viewModel.sendMessage(
                                         threadId = thread.id,
                                         text = text,
@@ -468,199 +1292,27 @@ fun ChatScreen(viewModel: TradeAppViewModel) {
             }
         }
     }
-
-    // Enriched WeChat/Telegram-Style Thread Picker Dialog
-    if (threadMenuExpanded) {
-        val tq = threadSearchQuery.trim().lowercase()
-        val filteredThreads = remember(state.threads, state.orders, tq) {
-            if (tq.isEmpty()) state.threads
-            else state.threads.filter { item ->
-                val ord = state.orders.firstOrNull { it.id == item.order || it.number == item.orderNumber }
-                (item.orderNumber ?: "").lowercase().contains(tq) ||
-                    item.subject.lowercase().contains(tq) ||
-                    (ord?.requestTitle ?: "").lowercase().contains(tq) ||
-                    (ord?.requestTitleTranslated ?: "").lowercase().contains(tq) ||
-                    (ord?.supplierCompanyCn ?: "").lowercase().contains(tq) ||
-                    (ord?.supplierCompanyRu ?: "").lowercase().contains(tq) ||
-                    (ord?.buyerCompanyCn ?: "").lowercase().contains(tq) ||
-                    (ord?.buyerCompanyRu ?: "").lowercase().contains(tq)
-            }
-        }
-        AlertDialog(
-            onDismissRequest = {
-                threadMenuExpanded = false
-                threadSearchQuery = ""
-            },
-            containerColor = CardWhite,
-            title = {
-                Text(
-                    text = pickByLang(
-                        lang,
-                        "选择会话（${state.threads.size}）",
-                        "Выбор диалога (${state.threads.size})",
-                        "Select Thread (${state.threads.size})"
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = TextMain
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = threadSearchQuery,
-                        onValueChange = { threadSearchQuery = it },
-                        placeholder = {
-                            Text(
-                                pickByLang(lang, "搜索订单号、商品或企业...", "Поиск по заказу, товару...", "Search order, product, company..."),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = TextMuted) },
-                        trailingIcon = {
-                            if (threadSearchQuery.isNotBlank()) {
-                                IconButton(onClick = { threadSearchQuery = "" }) {
-                                    Icon(Icons.Outlined.Close, contentDescription = null, tint = TextMuted)
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 360.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(filteredThreads, key = { it.id }) { item ->
-                            val itemCode = item.orderNumber?.takeIf { it.isNotBlank() } ?: item.subject
-                            val ord = state.orders.firstOrNull { it.id == item.order || it.number == item.orderNumber }
-                            val productTitle = ord?.let {
-                                pickTranslatedTitle(lang, it.requestTitle, it.requestTitleTranslated, "")
-                            }.orEmpty()
-                            val lastMsg = item.messages.lastOrNull()
-                            val lastPreview = lastMsg?.bodyOriginal?.trim()?.ifBlank { null }
-                                ?: stringResource(R.string.chat_empty_hint)
-                            val lastTime = formatChatTime(lastMsg?.createdAt)
-                            val isCurrent = item.id == thread?.id
-
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isCurrent) BrandBlueSoft else PageBg,
-                                border = BorderStroke(1.dp, if (isCurrent) BrandBlueBorder else CardBorder),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        selectedThreadId = item.id
-                                        threadMenuExpanded = false
-                                        threadSearchQuery = ""
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Text(
-                                                    text = itemCode,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isCurrent) BrandBlue else TextMain,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                PillBadge(
-                                                    text = "${item.messages.size}",
-                                                    bg = if (isCurrent) CardWhite else BrandBlueSoft,
-                                                    fg = BrandBlue
-                                                )
-                                            }
-                                            if (lastTime.isNotEmpty()) {
-                                                Text(
-                                                    text = lastTime,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = TextMuted,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                        if (productTitle.isNotBlank()) {
-                                            Text(
-                                                text = productTitle,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = TextMain,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Text(
-                                            text = lastPreview,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (isCurrent) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.CheckCircle,
-                                            contentDescription = null,
-                                            tint = BrandBlue,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    threadMenuExpanded = false
-                    threadSearchQuery = ""
-                }) {
-                    Text(pickByLang(lang, "关闭", "Закрыть", "Close"))
-                }
-            }
-        )
-    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatBubbleItem(
     msg: MessageDto,
     isMine: Boolean,
     lang: String,
     showTranslation: Boolean,
-    clientTranslation: String? = null
+    clientTranslation: String? = null,
+    onLongPressCopy: () -> Unit = {}
 ) {
     val senderLabel = localizePersonName(lang, msg.senderName?.takeIf { it.isNotBlank() } ?: "User #${msg.sender}")
     val timeLabel = formatChatClockOnly(msg.createdAt)
     val transLabel = pickByLang(lang, "译文", "Перевод", "Trans")
     val displayTranslation = if (showTranslation) resolveDisplayTranslation(msg, clientTranslation) else null
     val hasTranslation = !displayTranslation.isNullOrBlank()
+    val rawServerTr = msg.bodyTranslated?.trim().orEmpty()
+    val awaitingTranslation = showTranslation && !hasTranslation && msg.bodyOriginal.isNotBlank() && (
+        rawServerTr.isEmpty() || rawServerTr.equals(msg.bodyOriginal.trim(), ignoreCase = true) || rawServerTr.startsWith("[Auto ")
+        )
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -676,7 +1328,7 @@ private fun ChatBubbleItem(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = senderLabel.first().uppercase(),
+                    text = senderLabel.trim().firstOrNull()?.uppercase() ?: "?",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = BrandBlue
@@ -691,7 +1343,7 @@ private fun ChatBubbleItem(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
             ) {
                 if (!isMine) {
@@ -703,6 +1355,23 @@ private fun ChatBubbleItem(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (!msg.senderRole.isNullOrBlank()) {
+                        val roleChip = localizedRole(msg.senderRole).replace(Regex("^R\\d+\\s+"), "")
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = BrandBlueSoft
+                        ) {
+                            Text(
+                                text = roleChip,
+                                fontSize = 9.sp,
+                                color = BrandBlue,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                 }
                 if (timeLabel.isNotEmpty()) {
                     Text(
@@ -721,7 +1390,20 @@ private fun ChatBubbleItem(
                     bottomEnd = 16.dp
                 ),
                 color = if (isMine) BrandBlue else CardWhite,
-                border = if (isMine) null else BorderStroke(1.dp, CardBorder)
+                border = if (isMine) null else BorderStroke(1.dp, CardBorder),
+                modifier = Modifier
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = if (isMine) 16.dp else 4.dp,
+                            topEnd = if (isMine) 4.dp else 16.dp,
+                            bottomStart = 16.dp,
+                            bottomEnd = 16.dp
+                        )
+                    )
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = onLongPressCopy
+                    )
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -740,6 +1422,15 @@ private fun ChatBubbleItem(
                             text = "$transLabel · $displayTranslation",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isMine) Color.White.copy(alpha = 0.9f) else TextMuted
+                        )
+                    } else if (awaitingTranslation) {
+                        HorizontalDivider(
+                            color = if (isMine) Color.White.copy(alpha = 0.18f) else CardBorder.copy(alpha = 0.7f)
+                        )
+                        Text(
+                            text = pickByLang(lang, "译文 · 翻译中…", "Перевод · выполняю…", "Translating…"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isMine) Color.White.copy(alpha = 0.72f) else TextMuted.copy(alpha = 0.8f)
                         )
                     }
                 }

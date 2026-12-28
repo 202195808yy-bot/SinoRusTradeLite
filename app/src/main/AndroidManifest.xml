@@ -14,7 +14,9 @@
         android:name=".TradeLiteApp"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.SinoRusTradeLite"
         android:usesCleartextTraffic="true"
@@ -29,6 +31,25 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Default FCM notification channel, monochrome status icon & brand accent -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="tradelite_realtime" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_tradelite" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/brand_blue" />
+
+        <service
+            android:name=".core.push.TradeFirebaseMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
 
         <!-- Disable default WorkManagerInitializer so TradeLiteApp.workManagerConfiguration (HiltWorkerFactory) is used -->
         <provider

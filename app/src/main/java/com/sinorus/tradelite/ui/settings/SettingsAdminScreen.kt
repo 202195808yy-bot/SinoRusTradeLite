@@ -1,5 +1,9 @@
 package com.sinorus.tradelite.ui.settings
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.SwitchAccount
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -45,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -109,14 +115,22 @@ fun SettingsAdminScreen(
     val state by viewModel.uiState.collectAsState()
     val session by viewModel.sessionFlow.collectAsState()
     val savedUrl by viewModel.baseUrlFlow.collectAsState()
+    val pushStatus by viewModel.pushStatusFlow.collectAsState()
     val syncQueue by viewModel.syncQueueFlow.collectAsState()
     val pendingSyncCount = syncQueue.count { it.status == "pending" }
 
     var urlInput by remember(savedUrl) { mutableStateOf(savedUrl) }
     var showPermissions by remember { mutableStateOf(false) }
     var showDemoDialog by remember { mutableStateOf(false) }
+    var showPushDialog by remember { mutableStateOf(false) }
     var showServerSettings by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.refreshPushStatus()
+    }
 
     val languages = listOf("zh" to "中文", "ru" to "Русский", "en" to "English")
     val serverHostSummary = savedUrl
@@ -606,6 +620,70 @@ fun SettingsAdminScreen(
                         modifier = Modifier.size(20.dp)
                     )
                 }
+
+                HorizontalDivider(color = CardBorder.copy(alpha = 0.6f))
+
+                // Row 3: Push Notifications & FCM (UC-12)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            viewModel.refreshPushStatus()
+                            showPushDialog = true
+                        }
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SettingsIconBox(Icons.Outlined.NotificationsActive, BrandBlueSoft, BrandBlue)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = pickByLang(currentLang, "推送通知与 FCM", "Push-уведомления и FCM", "Push & FCM"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextMain,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (pushStatus.fcmConfigured && pushStatus.isRealFcmToken) {
+                                pickByLang(currentLang, "Firebase FCM 已启用 · tradelite_realtime", "Firebase FCM активен · tradelite_realtime", "Firebase FCM active · tradelite_realtime")
+                            } else {
+                                pickByLang(currentLang, "WSS 实时推送 + 本地通知（待接入 Firebase）", "WSS + локальные уведомления (без Firebase)", "WSS + local alerts (Firebase ready)")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    when {
+                        !pushStatus.hasPermission -> PillBadge(
+                            text = pickByLang(currentLang, "未授权", "Нет прав", "Off"),
+                            bg = StatusAmberSoft,
+                            fg = StatusAmber
+                        )
+                        pushStatus.fcmConfigured && pushStatus.isRealFcmToken -> PillBadge(
+                            text = pickByLang(currentLang, "FCM 就绪", "FCM OK", "FCM Ready"),
+                            bg = StatusGreenSoft,
+                            fg = StatusGreen
+                        )
+                        else -> PillBadge(
+                            text = pickByLang(currentLang, "WSS 推送", "WSS", "WSS"),
+                            bg = BrandBlueSoft,
+                            fg = BrandBlue
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
 
@@ -855,6 +933,190 @@ fun SettingsAdminScreen(
         )
     }
 
+    // Push & FCM Settings Dialog (UC-12 / N9)
+    if (showPushDialog) {
+        AlertDialog(
+            onDismissRequest = { showPushDialog = false },
+            containerColor = CardWhite,
+            title = {
+                Text(
+                    text = pickByLang(currentLang, "推送通知与 FCM（UC-12）", "Push-уведомления и FCM (UC-12)", "Push & FCM Settings"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = TextMain
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = PageBg,
+                        border = BorderStroke(1.dp, CardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = pickByLang(
+                                    currentLang,
+                                    "通道：tradelite_realtime · ${if (pushStatus.tokenSynced) "Token 已同步" else "待同步"}",
+                                    "Канал: tradelite_realtime · ${if (pushStatus.tokenSynced) "Токен синхр." else "Не синхр."}",
+                                    "Channel: tradelite_realtime · ${if (pushStatus.tokenSynced) "Synced" else "Pending"}"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextMain
+                            )
+                            Text(
+                                text = if (pushStatus.fcmConfigured && pushStatus.isRealFcmToken) {
+                                    pickByLang(currentLang, "模式：Firebase FCM 真机推送", "Режим: Firebase FCM", "Mode: Firebase FCM")
+                                } else {
+                                    pickByLang(
+                                        currentLang,
+                                        "模式：WSS + 本地通知（放入 app/google-services.json 自动升级）",
+                                        "Режим: WSS + локально (добавьте google-services.json для FCM)",
+                                        "Mode: WSS + Local (add app/google-services.json for FCM)"
+                                    )
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted
+                            )
+                            if (pushStatus.tokenPreview.isNotBlank()) {
+                                Text(
+                                    text = "Token: ${pushStatus.tokenPreview}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                            }
+                            if (!pushStatus.subscribedTopic.isNullOrBlank()) {
+                                Text(
+                                    text = "Topic: ${pushStatus.subscribedTopic}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BrandBlue
+                                )
+                            }
+                        }
+                    }
+
+                    if (!pushStatus.hasPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Button(
+                            onClick = { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandBlue, contentColor = Color.White),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(pickByLang(currentLang, "授予系统通知权限", "Разрешить уведомления", "Allow Notifications"))
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            pickByLang(currentLang, "聊天消息推送", "Сообщения чата", "Chat Messages"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMain
+                        )
+                        Switch(
+                            checked = pushStatus.notifyMessages,
+                            onCheckedChange = { viewModel.setNotifyMessages(it) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            pickByLang(currentLang, "订单与单证提醒", "Заказы и документы", "Orders & Docs"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextMain
+                        )
+                        Switch(
+                            checked = pushStatus.notifyOrders,
+                            onCheckedChange = { viewModel.setNotifyOrders(it) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                pickByLang(currentLang, "免打扰时段", "Тихие часы", "Quiet Hours"),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextMain
+                            )
+                            Text(
+                                pickByLang(currentLang, "22:00 – 08:00 静音", "22:00 – 08:00 без уведомлений", "Silent 22:00 – 08:00"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted
+                            )
+                        }
+                        Switch(
+                            checked = pushStatus.quietHoursEnabled,
+                            onCheckedChange = { viewModel.setQuietHoursEnabled(it) }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { viewModel.syncPushTokenNow() },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                pickByLang(currentLang, "同步 Token", "Синхр. токен", "Sync Token"),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                if (!pushStatus.hasPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    viewModel.sendTestPushNotification()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandBlue, contentColor = Color.White),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                pickByLang(currentLang, "测试通知", "Тест", "Test Alert"),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPushDialog = false }) {
+                    Text(pickByLang(currentLang, "关闭", "Закрыть", "Close"))
+                }
+            }
+        )
+    }
+
     // Logout Confirmation Dialog
     if (showLogoutConfirm) {
         AlertDialog(
@@ -898,7 +1160,7 @@ fun SettingsAdminScreen(
                     }
                 ) {
                     Text(
-                        text = stringResource(R.string.settings_logout_btn),
+                        text = pickByLang(currentLang, "退出登录", "Выйти", "Sign Out"),
                         color = StatusRed,
                         fontWeight = FontWeight.SemiBold
                     )

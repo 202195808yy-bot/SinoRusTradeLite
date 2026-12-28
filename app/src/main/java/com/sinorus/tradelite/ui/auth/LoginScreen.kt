@@ -2,6 +2,7 @@ package com.sinorus.tradelite.ui.auth
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -51,7 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
+import com.sinorus.tradelite.core.localizePersonName
 import com.sinorus.tradelite.core.pickBilingualMessage
 import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.designsystem.BrandBlue
@@ -85,6 +89,7 @@ fun LoginScreen(
     val context = LocalContext.current
     val currentLang by LocaleHelper.currentLang.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
+    val cachedSession by viewModel.cachedOfflineSessionFlow.collectAsState()
     val savedBaseUrl by viewModel.baseUrlFlow.collectAsState()
 
     val languages = listOf("zh" to "中文", "ru" to "Русский", "en" to "EN")
@@ -161,12 +166,15 @@ fun LoginScreen(
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = BrandBlue,
-            shadowElevation = 3.dp,
-            modifier = Modifier.size(48.dp)
+            shadowElevation = 4.dp,
+            modifier = Modifier.size(56.dp)
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Language, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
-            }
+            Image(
+                painter = painterResource(id = R.drawable.ic_brand_mark),
+                contentDescription = "SinoRus TradeLite",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         Spacer(Modifier.height(10.dp))
@@ -314,7 +322,7 @@ fun LoginScreen(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 viewModel.updateBaseUrl(serverUrl)
-                viewModel.login(email, password, onLoginSuccess)
+                viewModel.quickUnlockCachedSession(email, password, onLoginSuccess)
             }
         ) {
             Row(
@@ -327,7 +335,16 @@ fun LoginScreen(
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(stringResource(R.string.login_biometric), color = TextMain, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.login_bio_sub), color = TextMuted, style = MaterialTheme.typography.labelSmall)
+                    val bioSub = cachedSession?.let { cs ->
+                        val cachedName = localizePersonName(currentLang, cs.fullName)
+                        pickByLang(
+                            currentLang,
+                            "已缓存：$cachedName · 支持断网快捷进入",
+                            "Кэш: $cachedName · быстрый офлайн-вход",
+                            "Cached: $cachedName · offline quick unlock"
+                        )
+                    } ?: stringResource(R.string.login_bio_sub)
+                    Text(bioSub, color = TextMuted, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

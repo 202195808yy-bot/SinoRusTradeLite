@@ -29,6 +29,7 @@ class AuthViewModel @Inject constructor(
 
     val baseUrlFlow = repo.baseUrlFlow
     val sessionFlow = repo.sessionFlow
+    val cachedOfflineSessionFlow = repo.cachedOfflineSessionFlow
 
     private val _uiState = MutableStateFlow(AuthUiState())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
@@ -103,6 +104,16 @@ class AuthViewModel @Inject constructor(
                         )
                     }
                 }
+        }
+    }
+
+    fun quickUnlockCachedSession(login: String, password: String, onSuccess: () -> Unit) {
+        val restored = repo.restoreCachedSessionOffline()
+        if (restored != null) {
+            _uiState.update { it.copy(isLoading = false, error = null, isLoggedIn = true) }
+            onSuccess()
+        } else {
+            login(login, password, onSuccess)
         }
     }
 

@@ -1,6 +1,7 @@
 package com.sinorus.tradelite
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -16,8 +17,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.designsystem.TradeLiteTheme
+import com.sinorus.tradelite.core.push.TradePushManager
 import com.sinorus.tradelite.navigation.AppNavGraph
 import com.sinorus.tradelite.ui.TradeAppViewModel
 import com.sinorus.tradelite.ui.auth.AuthViewModel
@@ -35,6 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LocaleHelper.init(this)
+        handleNotificationIntent(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.WHITE, Color.WHITE)
@@ -47,9 +51,13 @@ class MainActivity : ComponentActivity() {
             val localizedConfig = remember(langTag) {
                 localizedContext.resources.configuration
             }
+            val localizedResources = remember(localizedContext) {
+                localizedContext.resources
+            }
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
                 LocalConfiguration provides localizedConfig,
+                LocalResources provides localizedResources,
                 LocalActivityResultRegistryOwner provides this@MainActivity,
                 LocalOnBackPressedDispatcherOwner provides this@MainActivity
             ) {
@@ -60,6 +68,26 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        if (intent == null) return
+        val orderId = intent.getLongExtra(TradePushManager.EXTRA_ORDER_ID, -1L)
+        val ntype = intent.getStringExtra(TradePushManager.EXTRA_NTYPE).orEmpty()
+        if (orderId > 0L || ntype.isNotBlank()) {
+            tradeViewModel.onPushNotificationOpened(
+                orderId = orderId.takeIf { it > 0L },
+                ntype = ntype.ifBlank { "info" }
+            )
+            intent.removeExtra(TradePushManager.EXTRA_ORDER_ID)
+            intent.removeExtra(TradePushManager.EXTRA_NTYPE)
         }
     }
 }

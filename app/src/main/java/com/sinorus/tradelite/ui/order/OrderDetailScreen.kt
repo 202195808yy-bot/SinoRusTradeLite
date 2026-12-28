@@ -1277,7 +1277,13 @@ fun OrderDetailScreen(
                             }
                         }
                     }
-                    Button(onClick = { onNavigate(Routes.CHAT) }, modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            viewModel.openChatForOrder(state.selectedOrderId)
+                            onNavigate(Routes.CHAT)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Text(pickByLang(currentLang, "进入双语会话", "Открыть чат по заказу", "Open Bilingual Chat"))
                     }
                 }

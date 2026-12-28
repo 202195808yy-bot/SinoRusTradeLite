@@ -2,6 +2,7 @@ package com.sinorus.tradelite.core
 
 import android.content.Context
 import android.content.res.Configuration
+import android.os.LocaleList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +39,7 @@ object LocaleHelper {
         Locale.setDefault(locale)
         val config = Configuration(base.resources.configuration)
         config.setLocale(locale)
+        config.setLocales(LocaleList(locale))
         return base.createConfigurationContext(config)
     }
 

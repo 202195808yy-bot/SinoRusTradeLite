@@ -2,10 +2,12 @@ package com.sinorus.tradelite.core.data
 
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.pickByLang
+import com.sinorus.tradelite.core.auth.OfflineLoginCheck
 import com.sinorus.tradelite.core.auth.SessionManager
 import com.sinorus.tradelite.core.auth.UserSession
 import com.sinorus.tradelite.core.database.DocumentEntity
 import com.sinorus.tradelite.core.database.MessageEntity
+import com.sinorus.tradelite.core.database.MessageThreadEntity
 import com.sinorus.tradelite.core.database.OrderEntity
 import com.sinorus.tradelite.core.database.OrderStageEntity
 import com.sinorus.tradelite.core.database.RequestEntity
@@ -64,6 +66,13 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class LocalCacheSnapshot(
+    val requests: List<RequestDto> = emptyList(),
+    val orders: List<OrderDto> = emptyList(),
+    val documents: List<DocumentDto> = emptyList(),
+    val threads: List<MessageThreadDto> = emptyList()
+)
+
 @Singleton
 class TradeRepository @Inject constructor(
     private val api: TradeLiteApi,
@@ -72,6 +81,7 @@ class TradeRepository @Inject constructor(
     private val sessionManager: SessionManager
 ) {
     val sessionFlow = sessionManager.session
+    val cachedOfflineSessionFlow = sessionManager.cachedOfflineSession
     val baseUrlFlow = sessionManager.baseUrl
     val requestsFlow: Flow<List<RequestEntity>> = tradeDao.observeRequests()
     val ordersFlow: Flow<List<OrderEntity>> = tradeDao.observeOrders()
@@ -79,6 +89,15 @@ class TradeRepository @Inject constructor(
 
     fun setBaseUrl(url: String) = sessionManager.setBaseUrl(url)
     fun logout() = sessionManager.clearSession()
+
+    fun getChatReadWatermarks(userId: Long): Map<Long, Long> =
+        sessionManager.getChatReadWatermarks(userId)
+
+    fun markThreadRead(userId: Long, threadId: Long, lastMessageId: Long): Map<Long, Long> =
+        sessionManager.markThreadRead(userId, threadId, lastMessageId)
+
+    fun markAllThreadsRead(userId: Long, threadMaxIds: Map<Long, Long>): Map<Long, Long> =
+        sessionManager.markAllThreadsRead(userId, threadMaxIds)
 
     suspend fun checkHealth(): Result<String> = runCatching {
         val res = api.health()
@@ -110,7 +129,9 @@ class TradeRepository @Inject constructor(
         return localizeServerMessage(extracted)
     }
 
-    private fun saveLoginSession(loginInput: String, body: LoginResponseDto): UserSession {
+    private suspend fun saveLoginSession(loginInput: String, body: LoginResponseDto): UserSession {
+        val previousUserId = sessionManager.session.value?.userId
+            ?: sessionManager.cachedOfflineSession.value?.userId
         val p = body.profile
         val userSession = UserSession(
             userId = p.id,
@@ -122,9 +143,14 @@ class TradeRepository @Inject constructor(
             accessToken = body.access,
             refreshToken = body.refresh
         )
+        if (previousUserId != null && previousUserId != userSession.userId) {
+            clearBusinessCache()
+        }
         sessionManager.saveSession(userSession)
         return userSession
     }
+
+    fun restoreCachedSessionOffline(): UserSession? = sessionManager.restoreCachedSessionOffline()
 
     private fun buildDeviceOsLabel(): String {
         val mfr = android.os.Build.MANUFACTURER.orEmpty().trim()
@@ -138,7 +164,7 @@ class TradeRepository @Inject constructor(
         return if (deviceName.isNotBlank()) "Android $rel · $deviceName".take(32) else "Android $rel".take(32)
     }
 
-    suspend fun login(login: String, password: String): Result<UserSession> = runCatching {
+    suspend fun login(login: String, password: String): Result<UserSession> = try {
         val res = api.login(
             LoginRequestDto(
                 username = login.trim(),
@@ -150,10 +176,43 @@ class TradeRepository @Inject constructor(
         )
         if (!res.isSuccessful) {
             val detail = extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()} Auth failed")
-            error(detail)
+            Result.failure(IllegalStateException(detail))
+        } else {
+            val body = res.body()
+            if (body == null) {
+                Result.failure(IllegalStateException("Empty login payload"))
+            } else {
+                sessionManager.saveOfflinePasswordHash(login, password)
+                Result.success(saveLoginSession(login, body))
+            }
         }
-        val body = res.body() ?: error("Empty login payload")
-        saveLoginSession(login, body)
+    } catch (io: java.io.IOException) {
+        val lang = LocaleHelper.currentLang.value
+        when (val offline = sessionManager.tryOfflinePasswordLogin(login, password)) {
+            is OfflineLoginCheck.Success -> Result.success(offline.session)
+            is OfflineLoginCheck.WrongPassword -> Result.failure(
+                IllegalArgumentException(
+                    pickByLang(
+                        lang,
+                        "离线校验失败：密码与本机上次登录不一致",
+                        "Офлайн-проверка: неверный пароль для кэшированного аккаунта",
+                        "Offline check failed: password does not match cached account"
+                    )
+                )
+            )
+            is OfflineLoginCheck.NotCached -> Result.failure(
+                IllegalStateException(
+                    pickByLang(
+                        lang,
+                        "当前无网络，首次登录该账号需连接服务器验证",
+                        "Нет сети: первый вход в этот аккаунт требует подключения к серверу",
+                        "Offline: first login for this account requires server connection"
+                    )
+                )
+            )
+        }
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     suspend fun requestOtp(login: String): Result<OtpRequestResponseDto> = runCatching {
@@ -785,6 +844,15 @@ class TradeRepository @Inject constructor(
         val res = api.listThreads(orderId)
         if (!res.isSuccessful) error("HTTP ${res.code()}")
         val threads = res.body()?.results.orEmpty()
+        tradeDao.insertThreads(
+            threads.map { t ->
+                MessageThreadEntity(
+                    id = t.id,
+                    orderNumber = t.orderNumber ?: "",
+                    subject = t.subject
+                )
+            }
+        )
         threads.forEach { t ->
             tradeDao.insertMessages(t.messages.map { m ->
                 MessageEntity(
@@ -797,6 +865,124 @@ class TradeRepository @Inject constructor(
             })
         }
         threads
+    }
+
+    suspend fun loadLocalCacheSnapshot(): LocalCacheSnapshot = runCatching {
+        val cachedRequests = tradeDao.getRequestsOnce().map { r ->
+            RequestDto(
+                id = r.id,
+                clientUid = r.clientUid,
+                number = r.number,
+                title = r.title,
+                categoryCode = r.categoryCode,
+                qty = r.qtyMax.toString(),
+                qtyMin = r.qtyMin.toString(),
+                qtyMax = r.qtyMax.toString(),
+                unit = r.unit,
+                currency = r.currency,
+                incoterms = r.incoterms,
+                deadline = r.deadline.takeIf { it.isNotBlank() },
+                status = r.status,
+                version = r.version
+            )
+        }
+        val stagesByOrder = tradeDao.getAllStagesOnce().groupBy { it.orderId }
+        val cachedOrders = tradeDao.getOrdersOnce().map { o ->
+            OrderDto(
+                id = o.id,
+                number = o.number,
+                request = 0L,
+                offer = 0L,
+                supplierCompanyRu = o.supplierName,
+                supplierCompanyCn = o.supplierName,
+                requestTitle = o.itemTitle,
+                totalAmount = o.totalAmount.toString(),
+                currency = o.currency,
+                status = o.status,
+                version = o.version,
+                stages = stagesByOrder[o.id].orEmpty().map { s ->
+                    OrderStageDto(
+                        id = s.id,
+                        order = s.orderId,
+                        stageCode = s.stageCode,
+                        plannedDate = s.plannedDate,
+                        actualDate = s.actualDate,
+                        status = s.status,
+                        version = s.version
+                    )
+                }
+            )
+        }
+        val orderNumById = cachedOrders.associate { it.id to it.number }
+        val cachedDocs = tradeDao.getAllDocumentsOnce().map { d ->
+            DocumentDto(
+                id = d.id,
+                order = d.orderId,
+                orderNumber = orderNumById[d.orderId],
+                typeCode = d.typeCode,
+                typeNameRu = d.title,
+                typeNameCn = d.title,
+                status = d.status,
+                expiresAt = d.expiresAt
+            )
+        }
+        val msgsByThread = tradeDao.getAllMessagesOnce().groupBy { it.threadId }
+        val savedThreads = tradeDao.getThreadsOnce()
+        val cachedThreads = if (savedThreads.isNotEmpty()) {
+            savedThreads.map { t ->
+                MessageThreadDto(
+                    id = t.id,
+                    order = 0L,
+                    orderNumber = t.orderNumber.takeIf { it.isNotBlank() },
+                    subject = t.subject,
+                    messages = msgsByThread[t.id].orEmpty().map { m ->
+                        MessageDto(
+                            id = m.id,
+                            thread = m.threadId,
+                            sender = 0L,
+                            senderName = m.senderName,
+                            bodyOriginal = m.bodyOriginal,
+                            bodyTranslated = m.bodyTranslated
+                        )
+                    }
+                )
+            }
+        } else {
+            msgsByThread.entries.map { (tid, list) ->
+                MessageThreadDto(
+                    id = tid,
+                    order = 0L,
+                    subject = "Thread #$tid",
+                    messages = list.map { m ->
+                        MessageDto(
+                            id = m.id,
+                            thread = m.threadId,
+                            sender = 0L,
+                            senderName = m.senderName,
+                            bodyOriginal = m.bodyOriginal,
+                            bodyTranslated = m.bodyTranslated
+                        )
+                    }
+                )
+            }
+        }
+        LocalCacheSnapshot(
+            requests = cachedRequests,
+            orders = cachedOrders,
+            documents = cachedDocs,
+            threads = cachedThreads
+        )
+    }.getOrElse { LocalCacheSnapshot() }
+
+    private suspend fun clearBusinessCache() {
+        runCatching {
+            tradeDao.clearRequests()
+            tradeDao.clearOrders()
+            tradeDao.clearStages()
+            tradeDao.clearDocuments()
+            tradeDao.clearThreads()
+            tradeDao.clearMessages()
+        }
     }
 
     suspend fun sendMessage(threadId: Long, text: String, srcLang: String, dstLang: String): Result<MessageDto> {

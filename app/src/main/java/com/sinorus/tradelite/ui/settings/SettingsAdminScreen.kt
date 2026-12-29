@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +54,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -123,6 +126,7 @@ fun SettingsAdminScreen(
     var showPermissions by remember { mutableStateOf(false) }
     var showDemoDialog by remember { mutableStateOf(false) }
     var showPushDialog by remember { mutableStateOf(false) }
+    var editingQuietTarget by remember { mutableStateOf<String?>(null) }
     var showServerSettings by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
@@ -1046,6 +1050,7 @@ fun SettingsAdminScreen(
                             onCheckedChange = { viewModel.setNotifyOrders(it) }
                         )
                     }
+                    val quietRangeLabel = "${formatMinutesOfDay(pushStatus.quietStartMinutes)} – ${formatMinutesOfDay(pushStatus.quietEndMinutes)}"
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1058,7 +1063,12 @@ fun SettingsAdminScreen(
                                 color = TextMain
                             )
                             Text(
-                                pickByLang(currentLang, "22:00 – 08:00 静音", "22:00 – 08:00 без уведомлений", "Silent 22:00 – 08:00"),
+                                pickByLang(
+                                    currentLang,
+                                    "$quietRangeLabel 静音",
+                                    "$quietRangeLabel без уведомлений",
+                                    "Silent $quietRangeLabel"
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextMuted
                             )
@@ -1067,6 +1077,63 @@ fun SettingsAdminScreen(
                             checked = pushStatus.quietHoursEnabled,
                             onCheckedChange = { viewModel.setQuietHoursEnabled(it) }
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = PageBg,
+                            border = BorderStroke(1.dp, if (pushStatus.quietHoursEnabled) BrandBlueBorder else CardBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { editingQuietTarget = "start" }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = pickByLang(currentLang, "开始时间", "Начало", "Start"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                                Text(
+                                    text = formatMinutesOfDay(pushStatus.quietStartMinutes),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (pushStatus.quietHoursEnabled) BrandBlue else TextMain
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = PageBg,
+                            border = BorderStroke(1.dp, if (pushStatus.quietHoursEnabled) BrandBlueBorder else CardBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { editingQuietTarget = "end" }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = pickByLang(currentLang, "结束时间", "Конец", "End"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                                Text(
+                                    text = formatMinutesOfDay(pushStatus.quietEndMinutes),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (pushStatus.quietHoursEnabled) BrandBlue else TextMain
+                                )
+                            }
+                        }
                     }
 
                     Row(
@@ -1113,6 +1180,32 @@ fun SettingsAdminScreen(
                 TextButton(onClick = { showPushDialog = false }) {
                     Text(pickByLang(currentLang, "关闭", "Закрыть", "Close"))
                 }
+            }
+        )
+    }
+
+    val target = editingQuietTarget
+    if (target != null) {
+        val isStart = target == "start"
+        QuietHoursTimePickerDialog(
+            title = if (isStart) {
+                pickByLang(currentLang, "设置免打扰开始时间", "Начало тихих часов", "Quiet Hours Start")
+            } else {
+                pickByLang(currentLang, "设置免打扰结束时间", "Конец тихих часов", "Quiet Hours End")
+            },
+            initialMinutes = if (isStart) pushStatus.quietStartMinutes else pushStatus.quietEndMinutes,
+            lang = currentLang,
+            onDismiss = { editingQuietTarget = null },
+            onConfirm = { pickedMinutes ->
+                if (isStart) {
+                    viewModel.setQuietHoursRange(pickedMinutes, pushStatus.quietEndMinutes)
+                } else {
+                    viewModel.setQuietHoursRange(pushStatus.quietStartMinutes, pickedMinutes)
+                }
+                if (!pushStatus.quietHoursEnabled) {
+                    viewModel.setQuietHoursEnabled(true)
+                }
+                editingQuietTarget = null
             }
         )
     }
@@ -1225,4 +1318,58 @@ private fun localizePermission(code: String, lang: String): String = when (code.
     "offline.sync" -> pickByLang(lang, "离线同步", "Офлайн-синхронизация", "Offline Sync")
     "admin.manage" -> pickByLang(lang, "系统管理", "Администрирование", "System Admin")
     else -> code
+}
+
+private fun formatMinutesOfDay(totalMinutes: Int): String {
+    val clamped = totalMinutes.coerceIn(0, 1439)
+    val h = clamped / 60
+    val m = clamped % 60
+    return String.format("%02d:%02d", h, m)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QuietHoursTimePickerDialog(
+    title: String,
+    initialMinutes: Int,
+    lang: String,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit
+) {
+    val clamped = initialMinutes.coerceIn(0, 1439)
+    val pickerState = rememberTimePickerState(
+        initialHour = clamped / 60,
+        initialMinute = clamped % 60,
+        is24Hour = true
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardWhite,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = TextMain
+            )
+        },
+        text = {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                TimePicker(state = pickerState)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(pickByLang(lang, "取消", "Отмена", "Cancel"))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(pickerState.hour * 60 + pickerState.minute) }) {
+                Text(pickByLang(lang, "确定", "Готово", "OK"))
+            }
+        }
+    )
 }

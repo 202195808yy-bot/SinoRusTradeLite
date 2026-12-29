@@ -313,7 +313,25 @@ class TradeAppViewModel @Inject constructor(
         refreshAll()
     }
 
+    private fun resolveOrderNumber(orderId: Long?): String? {
+        val valid = orderId?.takeIf { it > 0L } ?: return null
+        val st = _uiState.value
+        return st.orders.firstOrNull { it.id == valid }?.number?.takeIf { it.isNotBlank() }
+            ?: st.threads.firstOrNull { it.order == valid }?.orderNumber?.takeIf { it.isNotBlank() }
+    }
+
+    fun clearOrderNotifications(orderId: Long?, orderNumber: String? = null) {
+        val resolvedNumber = orderNumber?.takeIf { it.isNotBlank() } ?: resolveOrderNumber(orderId)
+        pushManager.clearNotificationsForOrder(orderId, resolvedNumber)
+        val popup = _inAppPopup.value
+        if (popup != null && (orderId == null || popup.orderId == orderId)) {
+            dismissInAppPopup()
+        }
+    }
+
     fun onPushNotificationOpened(orderId: Long?, ntype: String) {
+        dismissInAppPopup()
+        clearOrderNotifications(orderId)
         _pendingPushNav.value = PushDeepLink(orderId = orderId, ntype = ntype)
     }
 
@@ -335,6 +353,10 @@ class TradeAppViewModel @Inject constructor(
 
     fun setQuietHoursEnabled(enabled: Boolean) {
         pushManager.setQuietHoursEnabled(enabled)
+    }
+
+    fun setQuietHoursRange(startMinutes: Int, endMinutes: Int) {
+        pushManager.setQuietHoursRange(startMinutes, endMinutes)
     }
 
     fun syncPushTokenNow() {
@@ -1350,6 +1372,10 @@ class TradeAppViewModel @Inject constructor(
     }
 
     fun markThreadRead(threadId: Long, lastMessageId: Long) {
+        val thread = _uiState.value.threads.firstOrNull { it.id == threadId }
+        if (thread != null) {
+            clearOrderNotifications(thread.order.takeIf { it > 0L }, thread.orderNumber)
+        }
         val uid = repo.sessionFlow.value?.userId ?: return
         if (lastMessageId <= 0L) return
         val existing = _uiState.value.readWatermarks[threadId] ?: 0L
@@ -1359,6 +1385,8 @@ class TradeAppViewModel @Inject constructor(
     }
 
     fun markAllThreadsRead() {
+        dismissInAppPopup()
+        pushManager.clearAllSystemNotifications()
         val uid = repo.sessionFlow.value?.userId ?: return
         val threadMaxIds = _uiState.value.threads
             .mapNotNull { t -> t.messages.maxOfOrNull { it.id }?.let { t.id to it } }

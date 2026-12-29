@@ -738,7 +738,8 @@ private fun ChatRoomView(
         }
     }
 
-    LaunchedEffect(thread.id, activeMaxMsgId) {
+    LaunchedEffect(thread.id, thread.order, thread.orderNumber, activeMaxMsgId) {
+        viewModel.clearOrderNotifications(thread.order.takeIf { it > 0L }, thread.orderNumber)
         if (activeMaxMsgId > 0L) {
             viewModel.markThreadRead(thread.id, activeMaxMsgId)
         }

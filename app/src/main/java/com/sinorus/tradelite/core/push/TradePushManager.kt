@@ -54,7 +54,9 @@ data class PushStatusSnapshot(
     val subscribedTopic: String? = null,
     val notifyMessages: Boolean = true,
     val notifyOrders: Boolean = true,
-    val quietHoursEnabled: Boolean = false
+    val quietHoursEnabled: Boolean = false,
+    val quietStartMinutes: Int = 22 * 60,
+    val quietEndMinutes: Int = 8 * 60
 )
 
 /**
@@ -88,6 +90,10 @@ class TradePushManager @Inject constructor(
         private const val KEY_NOTIFY_MESSAGES = "notify_messages"
         private const val KEY_NOTIFY_ORDERS = "notify_orders"
         private const val KEY_QUIET_HOURS = "quiet_hours_enabled"
+        private const val KEY_QUIET_START_MIN = "quiet_start_min"
+        private const val KEY_QUIET_END_MIN = "quiet_end_min"
+        private const val DEFAULT_QUIET_START_MIN = 22 * 60
+        private const val DEFAULT_QUIET_END_MIN = 8 * 60
         private const val BRAND_BLUE_COLOR = 0xFF1D4ED8.toInt()
         private const val TAG = "TradePushManager"
     }
@@ -224,7 +230,9 @@ class TradePushManager @Inject constructor(
             subscribedTopic = prefs.getString(KEY_SUBSCRIBED_TOPIC, null),
             notifyMessages = prefs.getBoolean(KEY_NOTIFY_MESSAGES, true),
             notifyOrders = prefs.getBoolean(KEY_NOTIFY_ORDERS, true),
-            quietHoursEnabled = prefs.getBoolean(KEY_QUIET_HOURS, false)
+            quietHoursEnabled = prefs.getBoolean(KEY_QUIET_HOURS, false),
+            quietStartMinutes = prefs.getInt(KEY_QUIET_START_MIN, DEFAULT_QUIET_START_MIN).coerceIn(0, 1439),
+            quietEndMinutes = prefs.getInt(KEY_QUIET_END_MIN, DEFAULT_QUIET_END_MIN).coerceIn(0, 1439)
         )
     }
 
@@ -248,6 +256,14 @@ class TradePushManager @Inject constructor(
 
     fun setQuietHoursEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_QUIET_HOURS, enabled).apply()
+        emitStatus()
+    }
+
+    fun setQuietHoursRange(startMinutes: Int, endMinutes: Int) {
+        prefs.edit()
+            .putInt(KEY_QUIET_START_MIN, startMinutes.coerceIn(0, 1439))
+            .putInt(KEY_QUIET_END_MIN, endMinutes.coerceIn(0, 1439))
+            .apply()
         emitStatus()
     }
 
@@ -373,8 +389,18 @@ class TradePushManager @Inject constructor(
 
     private fun isInQuietHoursNow(): Boolean {
         if (!prefs.getBoolean(KEY_QUIET_HOURS, false)) return false
-        val hour = runCatching { LocalTime.now().hour }.getOrDefault(12)
-        return hour !in 8..21 // Quiet hours: 22:00 – 07:59
+        val start = prefs.getInt(KEY_QUIET_START_MIN, DEFAULT_QUIET_START_MIN).coerceIn(0, 1439)
+        val end = prefs.getInt(KEY_QUIET_END_MIN, DEFAULT_QUIET_END_MIN).coerceIn(0, 1439)
+        if (start == end) return true // 24h quiet mode
+        val nowMin = runCatching {
+            val t = LocalTime.now()
+            t.hour * 60 + t.minute
+        }.getOrDefault(12 * 60)
+        return if (start > end) {
+            nowMin >= start || nowMin < end // Overnight range (e.g. 22:00 -> 08:00)
+        } else {
+            nowMin in start until end // Same-day range (e.g. 12:30 -> 14:00)
+        }
     }
 
     fun showSystemNotification(
@@ -403,6 +429,7 @@ class TradePushManager @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val validOrderId = orderId?.takeIf { it > 0L }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tradelite)
             .setColor(BRAND_BLUE_COLOR)
@@ -421,12 +448,70 @@ class TradePushManager @Inject constructor(
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+            .apply {
+                if (validOrderId != null) {
+                    addExtras(
+                        android.os.Bundle().apply {
+                            putLong(EXTRA_ORDER_ID, validOrderId)
+                        }
+                    )
+                }
+            }
             .build()
 
+        val tag = validOrderId?.let { "order_$it" }
         runCatching {
-            NotificationManagerCompat.from(context).notify(notificationId, notification)
+            val nm = NotificationManagerCompat.from(context)
+            if (tag != null) {
+                nm.notify(tag, notificationId, notification)
+            } else {
+                nm.notify(notificationId, notification)
+            }
         }.onFailure { err ->
             Log.w(TAG, "Failed to post system notification: ${err.message}")
+        }
+    }
+
+    fun clearAllSystemNotifications() {
+        runCatching {
+            NotificationManagerCompat.from(context).cancelAll()
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to clear all notifications: ${err.message}")
+        }
+    }
+
+    fun clearNotificationsForOrder(orderId: Long?, orderNumber: String? = null) {
+        val validOrderId = orderId?.takeIf { it > 0L }
+        val normalizedOrderNum = orderNumber?.trim()?.takeIf { it.isNotEmpty() }
+        if (validOrderId == null && normalizedOrderNum == null) {
+            clearAllSystemNotifications()
+            return
+        }
+        val targetTag = validOrderId?.let { "order_$it" }
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return@runCatching
+            for (sbn in nm.activeNotifications) {
+                val extras = sbn.notification?.extras
+                val matchTag = targetTag != null && sbn.tag == targetTag
+                val matchOrderId = validOrderId != null &&
+                    extras?.getLong(EXTRA_ORDER_ID, -1L) == validOrderId
+                val matchOrderNum = if (normalizedOrderNum != null && extras != null) {
+                    val title = extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
+                    val text = extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
+                    val bigText = extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+                    title.contains(normalizedOrderNum, ignoreCase = true) ||
+                        text.contains(normalizedOrderNum, ignoreCase = true) ||
+                        bigText.contains(normalizedOrderNum, ignoreCase = true)
+                } else {
+                    false
+                }
+                if (matchTag || matchOrderId || matchOrderNum) {
+                    nm.cancel(sbn.tag, sbn.id)
+                }
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to clear notifications for order $orderId: ${err.message}")
         }
     }
 

@@ -69,6 +69,14 @@ fun localizedStatus(status: String?): String = when (status?.lowercase()) {
     else -> status ?: "—"
 }
 
+fun localizedIncidentStatus(lang: String, status: String?): String = when (status?.lowercase()) {
+    "open" -> pickByLang(lang, "待处理", "Открыт", "Open")
+    "in_progress" -> pickByLang(lang, "处理中", "В работе", "In Progress")
+    "resolved" -> pickByLang(lang, "已解决", "Решён", "Resolved")
+    "closed" -> pickByLang(lang, "已关闭", "Закрыт", "Closed")
+    else -> status ?: "—"
+}
+
 @Composable
 fun localizedIncidentType(type: String?): String = when (type?.lowercase()) {
     "delay" -> stringResource(R.string.incident_type_delay)
@@ -343,13 +351,60 @@ fun localizeTrackingLocation(lang: String, raw: String): String {
 
 private val PAREN_NAME_REGEX = Regex("""^(.+?)\s*[（(]([^)）]+)[)）]$""")
 
+private val DEMO_PERSON_NAMES: Map<String, Triple<String, String, String>> = mapOf(
+    // key (lowercased) -> (zh, ru, en)
+    "иван" to Triple("伊万", "Иван", "Ivan"),
+    "ivan" to Triple("伊万", "Иван", "Ivan"),
+    "伊万" to Triple("伊万", "Иван", "Ivan"),
+    "иван иванов" to Triple("伊万·伊万诺夫", "Иван Иванов", "Ivan Ivanov"),
+    "ли вэй" to Triple("李伟", "Ли Вэй", "Li Wei"),
+    "li wei" to Triple("李伟", "Ли Вэй", "Li Wei"),
+    "李伟" to Triple("李伟", "Ли Вэй", "Li Wei"),
+    "чэнь минь" to Triple("陈敏", "Чэнь Минь", "Chen Min"),
+    "chen min" to Triple("陈敏", "Чэнь Минь", "Chen Min"),
+    "陈敏" to Triple("陈敏", "Чэнь Минь", "Chen Min"),
+    "чжан цян" to Triple("张强", "Чжан Цян", "Zhang Qiang"),
+    "zhang qiang" to Triple("张强", "Чжан Цян", "Zhang Qiang"),
+    "张强" to Triple("张强", "Чжан Цян", "Zhang Qiang"),
+    "ван лэй" to Triple("王磊", "Ван Лэй", "Wang Lei"),
+    "wang lei" to Triple("王磊", "Ван Лэй", "Wang Lei"),
+    "王磊" to Triple("王磊", "Ван Лэй", "Wang Lei"),
+    "сергей" to Triple("谢尔盖", "Сергей", "Sergey"),
+    "sergey" to Triple("谢尔盖", "Сергей", "Sergey"),
+    "谢尔盖" to Triple("谢尔盖", "Сергей", "Sergey"),
+    "сергей петров" to Triple("谢尔盖·彼得罗夫", "Сергей Петров", "Sergey Petrov"),
+    "елена" to Triple("叶莲娜", "Елена", "Elena"),
+    "elena" to Triple("叶莲娜", "Елена", "Elena"),
+    "叶莲娜" to Triple("叶莲娜", "Елена", "Elena"),
+    "елена смирнова" to Triple("叶莲娜·斯米尔诺娃", "Елена Смирнова", "Elena Smirnova"),
+    "ольга" to Triple("奥尔加", "Ольга", "Olga"),
+    "olga" to Triple("奥尔加", "Ольга", "Olga"),
+    "奥尔加" to Triple("奥尔加", "Ольга", "Olga"),
+    "ольга соколова" to Triple("奥尔加·索科洛娃", "Ольга Соколова", "Olga Sokolova"),
+    "чжоу минь" to Triple("周敏", "Чжоу Минь", "Zhou Min"),
+    "zhou min" to Triple("周敏", "Чжоу Минь", "Zhou Min"),
+    "周敏" to Triple("周敏", "Чжоу Минь", "Zhou Min"),
+    "янь яо" to Triple("严耀", "Янь Яо", "Yan Yao"),
+    "yan yao" to Triple("严耀", "Янь Яо", "Yan Yao"),
+    "严耀" to Triple("严耀", "Янь Яо", "Yan Yao")
+)
+
+private fun pickPersonTriple(lang: String, triple: Triple<String, String, String>): String = when {
+    lang.startsWith("zh", ignoreCase = true) -> triple.first
+    lang.startsWith("ru", ignoreCase = true) -> triple.second
+    else -> triple.third
+}
+
 fun localizePersonName(lang: String, raw: String): String {
     val clean = raw.trim()
     if (clean.isEmpty()) return clean
+    DEMO_PERSON_NAMES[clean.lowercase()]?.let { return pickPersonTriple(lang, it) }
     val match = PAREN_NAME_REGEX.find(clean)
     if (match != null) {
         val left = match.groupValues[1].trim()
         val right = match.groupValues[2].trim()
+        DEMO_PERSON_NAMES[left.lowercase()]?.let { return pickPersonTriple(lang, it) }
+        DEMO_PERSON_NAMES[right.lowercase()]?.let { return pickPersonTriple(lang, it) }
         val leftHasCjk = HAS_CJK_REGEX.containsMatchIn(left)
         val rightHasCjk = HAS_CJK_REGEX.containsMatchIn(right)
         val leftHasCyr = HAS_CYR_REGEX.containsMatchIn(left)
@@ -359,7 +414,8 @@ fun localizePersonName(lang: String, raw: String): String {
             return if (lang.startsWith("zh", ignoreCase = true)) {
                 if (leftHasCjk) left else right
             } else {
-                if (leftHasCjk) right else left
+                val nonCjk = if (leftHasCjk) right else left
+                DEMO_PERSON_NAMES[nonCjk.lowercase()]?.let { pickPersonTriple(lang, it) } ?: nonCjk
             }
         }
         // Cyrillic vs Latin pair (e.g. "Ли Вэй (Li Wei)")
@@ -367,9 +423,16 @@ fun localizePersonName(lang: String, raw: String): String {
             return if (lang.startsWith("ru", ignoreCase = true)) {
                 if (leftHasCyr) left else right
             } else {
-                if (leftHasCyr) right else left
+                val nonCyr = if (leftHasCyr) right else left
+                DEMO_PERSON_NAMES[nonCyr.lowercase()]?.let { pickPersonTriple(lang, it) } ?: nonCyr
             }
         }
+    }
+    val mappedPrefix = DEMO_PERSON_NAMES.entries.firstOrNull { (k, _) ->
+        clean.lowercase().startsWith(k) && (clean.length == k.length || clean[k.length] == ' ')
+    }
+    if (mappedPrefix != null) {
+        return pickPersonTriple(lang, mappedPrefix.value)
     }
     return pickBilingualMessage(lang, clean)
 }
@@ -377,10 +440,13 @@ fun localizePersonName(lang: String, raw: String): String {
 fun needsDynamicTranslation(text: String, targetLang: String): Boolean {
     val clean = text.trim()
     if (clean.isEmpty()) return false
-    return if (targetLang.startsWith("zh", ignoreCase = true)) {
-        HAS_CYR_REGEX.containsMatchIn(clean) && !HAS_CJK_REGEX.containsMatchIn(clean)
-    } else {
-        HAS_CJK_REGEX.containsMatchIn(clean)
+    return when {
+        targetLang.startsWith("zh", ignoreCase = true) ->
+            HAS_CYR_REGEX.containsMatchIn(clean) && !HAS_CJK_REGEX.containsMatchIn(clean)
+        targetLang.startsWith("ru", ignoreCase = true) ->
+            HAS_CJK_REGEX.containsMatchIn(clean)
+        else ->
+            HAS_CJK_REGEX.containsMatchIn(clean) || HAS_CYR_REGEX.containsMatchIn(clean)
     }
 }
 

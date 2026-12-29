@@ -158,16 +158,36 @@ fun HomeScreen(
     val docTag = pickByLang(currentLang, "报关单证", "Документ", "Customs Doc")
     val payTag = pickByLang(currentLang, "财务结算", "Оплата", "Settlement")
 
+    fun dyn(raw: String): String =
+        state.dynamicTranslations["$currentLang|${raw.trim()}"] ?: raw
+
+    val taskDynamicInputs = remember(openRfqs, activeOrders, currentLang, session?.companyName) {
+        buildList {
+            openRfqs.forEach { rfq ->
+                add(pickTranslatedTitle(currentLang, rfq.title, rfq.titleTranslated, rfq.number))
+            }
+            activeOrders.forEach { order ->
+                add(pickTranslatedTitle(currentLang, order.requestTitle, order.requestTitleTranslated, order.number))
+                add(pickByLang(currentLang, order.supplierCompanyCn, order.supplierCompanyRu, ""))
+            }
+            session?.companyName?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }.filter { it.isNotBlank() }.distinct()
+    }
+    LaunchedEffect(taskDynamicInputs, currentLang) {
+        viewModel.ensureDynamicTranslations(taskDynamicInputs, currentLang)
+    }
+
     val tasks = buildList {
         openRfqs.forEach { rfq ->
             val isReadyToSign = roleCode == "buyer" && rfq.status == "quoted"
+            val baseRfqTitle = pickTranslatedTitle(currentLang, rfq.title, rfq.titleTranslated, rfq.number)
             add(
                 HomeTaskItem(
                     dealNo = rfq.number,
                     ucCode = if (isReadyToSign) signReadyTag else rfqTag,
                     category = "rfq",
                     timeLabel = rfq.deadline ?: localizedStatus(rfq.status),
-                    title = pickTranslatedTitle(currentLang, rfq.title, rfq.titleTranslated, rfq.number),
+                    title = dyn(baseRfqTitle),
                     subtitle = "${formatQtyDisplay(rfq.qty)} ${localizedUnit(currentLang, rfq.unit)} · ${rfq.incoterms ?: "CIF"} · ${rfq.currency}",
                     accentColor = if (isReadyToSign) StatusGreen else BrandBlue,
                     badgeBg = if (isReadyToSign) StatusGreenSoft else BrandBlueSoft,
@@ -186,7 +206,9 @@ fun HomeScreen(
                 .filter { it.status != "completed" }
                 .mapNotNull { it.plannedDate }
                 .minOrNull()
-            val supName = pickByLang(currentLang, order.supplierCompanyCn, order.supplierCompanyRu, "")
+            val baseSupName = pickByLang(currentLang, order.supplierCompanyCn, order.supplierCompanyRu, "")
+            val supName = dyn(baseSupName)
+            val baseOrderTitle = pickTranslatedTitle(currentLang, order.requestTitle, order.requestTitleTranslated, order.number)
             val orderSub = if (canCommercial) "$supName · ${formatOrderAmount(order.totalAmount, order.currency)}" else supName
             add(
                 HomeTaskItem(
@@ -194,7 +216,7 @@ fun HomeScreen(
                     ucCode = orderTag,
                     category = "order",
                     timeLabel = nextStageDeadline ?: stringResource(R.string.home_stages_progress, doneStages, order.stages.size),
-                    title = pickTranslatedTitle(currentLang, order.requestTitle, order.requestTitleTranslated, order.number),
+                    title = dyn(baseOrderTitle),
                     subtitle = orderSub,
                     accentColor = StatusGreen,
                     badgeBg = StatusGreenSoft,
@@ -275,7 +297,12 @@ fun HomeScreen(
             val activeCompanyLabel = if (activeOrg != null) {
                 pickByLang(currentLang, activeOrg.nameCn, activeOrg.nameRu, activeOrg.nameRu)
             } else {
-                session?.companyName ?: stringResource(R.string.greeting_sub)
+                val rawCompany = session?.companyName?.takeIf { it.isNotBlank() }
+                if (rawCompany != null) {
+                    dyn(pickByLang(currentLang, rawCompany, rawCompany, ""))
+                } else {
+                    stringResource(R.string.greeting_sub)
+                }
             }
             val displayName = session?.fullName?.takeIf { it.isNotBlank() }?.let { localizePersonName(currentLang, it) }
                 ?: stringResource(R.string.greeting_user)
@@ -868,13 +895,14 @@ fun HomeScreen(
             .map { req ->
                 val zhTitle = pickTranslatedTitle("zh", req.title, req.titleTranslated, req.number)
                 val ruTitle = pickTranslatedTitle("ru", req.title, req.titleTranslated, req.number)
+                val enTitle = pickTranslatedTitle("en", req.title, req.titleTranslated, req.number)
                 DealEventDto(
                     eventType = "rfq",
                     orderId = req.id,
                     orderNumber = req.number,
                     titleZh = "发起询价单「$zhTitle」",
                     titleRu = "Создан запрос цены «$ruTitle»",
-                    titleEn = "RFQ created: ${req.title}",
+                    titleEn = "RFQ created: $enTitle",
                     actorName = session?.fullName?.takeIf { it.isNotBlank() } ?: "Покупатель / 采购商",
                     timestamp = req.createdAt.orEmpty()
                 )

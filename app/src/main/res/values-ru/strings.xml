@@ -139,7 +139,7 @@
     <string name="role_r4">R4 Таможня</string>
     <string name="role_r5">R5 Финансы</string>
     <string name="role_r6">R6 Админ</string>
-    <string name="server_url_label">Адрес Django API (192.168.0.1:8000 / LAN IP)</string>
+    <string name="server_url_label">Адрес сервера API (HTTPS / LAN IP)</string>
     <string name="ping_api_btn">Проверить связь с API</string>
     <string name="connecting_label">Подключение к серверу…</string>
     <string name="home_kpi_rfq_stages">RFQ: %1$d · Этапы: %2$d</string>

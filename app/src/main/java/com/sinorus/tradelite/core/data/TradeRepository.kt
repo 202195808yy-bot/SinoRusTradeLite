@@ -27,6 +27,7 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import com.sinorus.tradelite.core.network.IncidentCreateBody
 import com.sinorus.tradelite.core.network.IncidentDto
+import com.sinorus.tradelite.core.network.IncidentStatusUpdateBody
 import com.sinorus.tradelite.core.network.LoginRequestDto
 import com.sinorus.tradelite.core.network.LoginResponseDto
 import com.sinorus.tradelite.core.network.OtpRequestDto
@@ -132,6 +133,8 @@ class TradeRepository @Inject constructor(
     private suspend fun saveLoginSession(loginInput: String, body: LoginResponseDto): UserSession {
         val previousUserId = sessionManager.session.value?.userId
             ?: sessionManager.cachedOfflineSession.value?.userId
+        val previousCompanyId = sessionManager.session.value?.companyId
+            ?: sessionManager.cachedOfflineSession.value?.companyId
         val p = body.profile
         val userSession = UserSession(
             userId = p.id,
@@ -144,6 +147,9 @@ class TradeRepository @Inject constructor(
             refreshToken = body.refresh
         )
         if (previousUserId != null && previousUserId != userSession.userId) {
+            clearBusinessCache()
+            runCatching { syncLogDao.clearAll() }
+        } else if (previousCompanyId != null && previousCompanyId != userSession.companyId) {
             clearBusinessCache()
         }
         sessionManager.saveSession(userSession)
@@ -597,6 +603,24 @@ class TradeRepository @Inject constructor(
         Result.failure(e)
     }
 
+    suspend fun updateIncidentStatus(
+        incidentId: Long,
+        status: String,
+        resolutionNote: String = ""
+    ): Result<IncidentDto> = try {
+        val res = api.updateIncidentStatus(
+            incidentId = incidentId,
+            body = IncidentStatusUpdateBody(
+                status = status,
+                resolutionNote = resolutionNote
+            )
+        )
+        if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
+        else Result.failure(IllegalStateException(extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()}")))
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     suspend fun fetchShipments(orderId: Long? = null): Result<List<ShipmentDto>> = runCatching {
         val res = api.listShipments(orderId)
         if (!res.isSuccessful) error("HTTP ${res.code()}")
@@ -988,19 +1012,30 @@ class TradeRepository @Inject constructor(
 
     suspend fun sendMessage(threadId: Long, text: String, srcLang: String, dstLang: String): Result<MessageDto> {
         val userId = sessionManager.session.value?.userId ?: 1L
+        val trimmed = text.trim()
         return try {
-            val res = api.sendMessage(MessageCreateBody(threadId, userId, text, srcLang, dstLang))
+            val res = api.sendMessage(MessageCreateBody(threadId, userId, trimmed, srcLang, dstLang))
             if (res.isSuccessful && res.body() != null) {
                 Result.success(res.body()!!)
             } else {
-                enqueueOffline("messages", "THREAD-$threadId", "create", text.take(80))
+                enqueueOffline("messages", "THREAD-$threadId", "create", trimmed.take(2000))
                 Result.failure(IllegalStateException("HTTP ${res.code()} — queued offline"))
             }
         } catch (e: Exception) {
-            enqueueOffline("messages", "THREAD-$threadId", "create", text.take(80))
+            enqueueOffline("messages", "THREAD-$threadId", "create", trimmed.take(2000))
             Result.failure(e)
         }
     }
+
+    private fun detectMessageLangPair(text: String): Pair<String, String> = when {
+        text.any { it.code in 0x4E00..0x9FFF } -> "zh-CN" to "ru-RU"
+        text.any { it.code in 0x0400..0x04FF } -> "ru-RU" to "zh-CN"
+        else -> "en" to "ru-RU"
+    }
+
+    suspend fun clearAppliedSyncLogs(): Int = runCatching {
+        syncLogDao.clearApplied()
+    }.getOrDefault(0)
 
     suspend fun enqueueOffline(entity: String, orderNumber: String, operation: String, summary: String) {
         syncLogDao.enqueue(
@@ -1019,26 +1054,79 @@ class TradeRepository @Inject constructor(
     suspend fun syncPendingNow(): Result<Int> = runCatching {
         val pending = syncLogDao.getPendingOnce()
         if (pending.isEmpty()) return@runCatching 0
-        val batch = SyncBatchRequestDto(
-            operations = pending.map { op ->
-                SyncOpDto(
-                    operationUid = op.operationUid,
-                    entity = op.entity,
-                    operation = op.operation.lowercase(),
-                    baseVersion = 1,
-                    payload = mapOf(
-                        "order_number" to op.orderNumber,
-                        "summary" to op.summary
-                    ),
-                    clientTs = op.clientTsIso
-                )
+
+        val (messageOps, otherOps) = pending.partition { op ->
+            op.entity.equals("messages", ignoreCase = true) &&
+                op.operation.equals("create", ignoreCase = true) &&
+                op.orderNumber.startsWith("THREAD-")
+        }
+
+        val userId = sessionManager.session.value?.userId ?: 1L
+        var appliedCount = 0
+        val replayedForAudit = mutableListOf<SyncLogEntity>()
+        var firstMessageError: Throwable? = null
+
+        for (op in messageOps) {
+            val threadId = op.orderNumber.removePrefix("THREAD-").toLongOrNull()
+            val bodyText = op.summary.trim()
+            if (threadId == null || threadId <= 0L || bodyText.isEmpty()) {
+                syncLogDao.updateStatus(op.operationUid, "rejected")
+                continue
             }
-        )
-        val res = api.syncBatch(batch)
-        if (!res.isSuccessful) error("HTTP ${res.code()}")
-        val results = res.body()?.results.orEmpty()
-        results.forEach { r -> syncLogDao.updateStatus(r.operationUid, r.status) }
-        results.count { it.status == "applied" }
+            val (srcLang, dstLang) = detectMessageLangPair(bodyText)
+            try {
+                val msgRes = api.sendMessage(MessageCreateBody(threadId, userId, bodyText, srcLang, dstLang))
+                if (msgRes.isSuccessful && msgRes.body() != null) {
+                    syncLogDao.updateStatus(op.operationUid, "applied")
+                    appliedCount += 1
+                    replayedForAudit.add(op)
+                } else if (firstMessageError == null) {
+                    firstMessageError = IllegalStateException("HTTP ${msgRes.code()}")
+                }
+            } catch (e: Exception) {
+                if (firstMessageError == null) firstMessageError = e
+            }
+        }
+
+        val batchOps = otherOps + replayedForAudit
+        if (batchOps.isNotEmpty()) {
+            val otherOpUids = otherOps.map { it.operationUid }.toSet()
+            val batch = SyncBatchRequestDto(
+                operations = batchOps.map { op ->
+                    SyncOpDto(
+                        operationUid = op.operationUid,
+                        entity = op.entity,
+                        operation = op.operation.lowercase(),
+                        baseVersion = 1,
+                        payload = mapOf(
+                            "order_number" to op.orderNumber,
+                            "summary" to op.summary
+                        ),
+                        clientTs = op.clientTsIso
+                    )
+                }
+            )
+            try {
+                val res = api.syncBatch(batch)
+                if (!res.isSuccessful) error("HTTP ${res.code()}")
+                val results = res.body()?.results.orEmpty()
+                results.forEach { r ->
+                    if (r.operationUid in otherOpUids) {
+                        syncLogDao.updateStatus(r.operationUid, r.status)
+                    }
+                }
+                appliedCount += results.count { it.status == "applied" && it.operationUid in otherOpUids }
+            } catch (e: Exception) {
+                if (otherOps.isNotEmpty() && appliedCount == 0) {
+                    throw e
+                }
+            }
+        }
+
+        if (appliedCount == 0 && firstMessageError != null) {
+            throw firstMessageError
+        }
+        appliedCount
     }
 
     private suspend fun cacheOrders(orders: List<OrderDto>) {

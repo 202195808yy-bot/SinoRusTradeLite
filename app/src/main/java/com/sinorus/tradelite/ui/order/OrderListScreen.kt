@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -128,9 +129,26 @@ fun OrderListScreen(
         }
     }
 
+    val orderDynamicInputs = remember(filteredOrders, currentLang, roleCode) {
+        buildList {
+            filteredOrders.forEach { ord ->
+                add(pickTranslatedTitle(currentLang, ord.requestTitle, ord.requestTitleTranslated, ord.number))
+                val cp = if (roleCode == "supplier") {
+                    pickByLang(currentLang, ord.buyerCompanyCn, ord.buyerCompanyRu, "")
+                } else {
+                    pickByLang(currentLang, ord.supplierCompanyCn, ord.supplierCompanyRu, "")
+                }
+                if (cp.isNotBlank()) add(cp)
+            }
+        }.filter { it.isNotBlank() }.distinct()
+    }
+    LaunchedEffect(orderDynamicInputs, currentLang) {
+        viewModel.ensureDynamicTranslations(orderDynamicInputs, currentLang)
+    }
+
     val activeOrdersCount = state.orders.count { effectiveStatus(it) !in setOf("completed", "cancelled") }
     val completedOrdersCount = state.orders.count { effectiveStatus(it) == "completed" }
-    val totalOpenIncidents = state.incidents.count { it.status == "open" }
+    val totalOpenIncidents = state.incidents.count { it.status.lowercase() in setOf("open", "in_progress") }
     val totalPortfolioValue = remember(state.orders) {
         state.orders.sumOf { it.totalAmount.replace(",", "").trim().toDoubleOrNull() ?: 0.0 }
     }
@@ -338,17 +356,19 @@ fun OrderListScreen(
                     val doneStages = ord.stages.count { it.status == "completed" }
                     val progress = doneStages.toFloat() / totalStages.toFloat()
                     val currentStage = ord.stages.firstOrNull { it.status != "completed" }
-                    val displayTitle = pickTranslatedTitle(currentLang, ord.requestTitle, ord.requestTitleTranslated, ord.number)
+                    val baseTitle = pickTranslatedTitle(currentLang, ord.requestTitle, ord.requestTitleTranslated, ord.number)
+                    val displayTitle = state.dynamicTranslations["$currentLang|${baseTitle.trim()}"] ?: baseTitle
                     val qtyPart = if (!ord.requestQty.isNullOrBlank()) {
                         " · ${formatQtyDisplay(ord.requestQty)} ${localizedUnit(currentLang, ord.requestUnit)}"
                     } else ""
-                    val counterpartyName = if (roleCode == "supplier") {
+                    val baseCounterparty = if (roleCode == "supplier") {
                         pickByLang(currentLang, ord.buyerCompanyCn, ord.buyerCompanyRu)
                     } else {
                         pickByLang(currentLang, ord.supplierCompanyCn, ord.supplierCompanyRu)
                     }
+                    val counterpartyName = state.dynamicTranslations["$currentLang|${baseCounterparty.trim()}"] ?: baseCounterparty
                     val dateLabel = ord.createdAt?.take(10).orEmpty()
-                    val openIncidents = state.incidents.count { it.order == ord.id && it.status == "open" }
+                    val openIncidents = state.incidents.count { it.order == ord.id && it.status.lowercase() in setOf("open", "in_progress") }
                     val effStatus = effectiveStatus(ord)
                     val (badgeBg, badgeFg) = when (effStatus) {
                         "completed", "delivered" -> StatusGreenSoft to StatusGreen

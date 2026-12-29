@@ -46,7 +46,7 @@ class AuthViewModel @Inject constructor(
     }
 
     fun clearFeedback() {
-        _uiState.update { it.copy(error = null, otpInfo = null) }
+        _uiState.update { it.copy(error = null, otpInfo = null, healthStatus = null) }
     }
 
     fun checkServerHealth() {

@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
@@ -55,6 +56,7 @@ import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.formatQtyDisplay
 import com.sinorus.tradelite.core.localizeIncidentText
 import com.sinorus.tradelite.core.localizePersonName
+import com.sinorus.tradelite.core.localizedIncidentStatus
 import com.sinorus.tradelite.core.localizedIncidentType
 import com.sinorus.tradelite.core.localizedStage
 import com.sinorus.tradelite.core.localizedStatus
@@ -129,6 +131,15 @@ fun OrderDetailScreen(
     val activeOrder = state.orders.firstOrNull { it.id == state.selectedOrderId }
         ?: state.orders.firstOrNull()
 
+    val activeOrderBaseTitle = activeOrder?.let {
+        pickTranslatedTitle(currentLang, it.requestTitle, it.requestTitleTranslated, it.number)
+    }.orEmpty()
+    LaunchedEffect(activeOrderBaseTitle, currentLang) {
+        if (activeOrderBaseTitle.isNotBlank()) {
+            viewModel.ensureDynamicTranslations(listOf(activeOrderBaseTitle), currentLang)
+        }
+    }
+
     // FR-017: 5-Tab Detail Workspace (Stages, Shipments, Docs, Incidents, Chat)
     var activeTab by rememberSaveable { mutableIntStateOf(0) }
     var cameFromStageShortcut by rememberSaveable { mutableStateOf(false) }
@@ -160,11 +171,97 @@ fun OrderDetailScreen(
     var shipFreightPayer by remember(activeOrder?.id, defaultFreightPayer) { mutableStateOf(defaultFreightPayer) }
     var shipCreateFreightInvoice by remember { mutableStateOf(false) }
 
-    // FR-020: Incident reporting form fields
+    // FR-020: Incident reporting & resolution state
     var incType by remember { mutableStateOf("delay") }
     var incDesc by remember { mutableStateOf("") }
     var incPhoto by remember { mutableStateOf("") }
     var incItem by remember { mutableStateOf("") }
+    var resolvingIncident by remember { mutableStateOf<com.sinorus.tradelite.core.network.IncidentDto?>(null) }
+    var resolutionNote by remember { mutableStateOf("") }
+
+    resolvingIncident?.let { inc ->
+        val quickNotes = listOf(
+            pickByLang(currentLang, "双方已确认补发/折让方案", "Стороны согласовали доотгрузку / скидку", "Replacement/discount agreed"),
+            pickByLang(currentLang, "已补充单证并完成放行", "Документы дополнены, выпуск выполнен", "Docs completed and cleared"),
+            pickByLang(currentLang, "物流已恢复并更新预计到达", "Доставка возобновлена, ETA обновлён", "Transit resumed with updated ETA")
+        )
+        AlertDialog(
+            onDismissRequest = {
+                resolvingIncident = null
+                resolutionNote = ""
+            },
+            title = {
+                Text(
+                    text = pickByLang(currentLang, "确认解决异常", "Закрыть инцидент", "Resolve Incident"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = localizedIncidentType(inc.incidentType),
+                        color = StatusRed,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        text = pickByLang(currentLang, "快捷结论：", "Быстрый итог:", "Quick conclusions:"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickNotes.forEach { note ->
+                            AssistChip(
+                                onClick = { resolutionNote = note },
+                                label = {
+                                    Text(
+                                        text = note,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = resolutionNote,
+                        onValueChange = { resolutionNote = it },
+                        label = { Text(pickByLang(currentLang, "处理结论", "Итог решения", "Resolution note")) },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    resolvingIncident = null
+                    resolutionNote = ""
+                }) {
+                    Text(pickByLang(currentLang, "取消", "Отмена", "Cancel"))
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.updateIncidentStatus(
+                        incidentId = inc.id,
+                        status = "resolved",
+                        resolutionNote = resolutionNote.trim()
+                    )
+                    resolvingIncident = null
+                    resolutionNote = ""
+                }) {
+                    Text(pickByLang(currentLang, "确认结案", "Подтвердить", "Resolve"))
+                }
+            }
+        )
+    }
 
     // Stage completion modal (FR-018)
     if (pendingStageCode != null && activeOrder != null) {
@@ -295,7 +392,8 @@ fun OrderDetailScreen(
             val itemQtyText = if (!ord.requestQty.isNullOrBlank()) " · ${formatQtyDisplay(ord.requestQty)} ${localizedUnit(currentLang, ord.requestUnit)}" else ""
             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val displayTitle = pickTranslatedTitle(currentLang, ord.requestTitle, ord.requestTitleTranslated, ord.number)
+                    val baseOrderTitle = pickTranslatedTitle(currentLang, ord.requestTitle, ord.requestTitleTranslated, ord.number)
+                    val displayTitle = state.dynamicTranslations["$currentLang|${baseOrderTitle.trim()}"] ?: baseOrderTitle
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1164,19 +1262,89 @@ fun OrderDetailScreen(
                             )
                         }
                     } else {
+                        val canHandleInc = roleCode in setOf("buyer", "supplier", "logistics", "customs", "admin")
+                        val canResolveInc = roleCode in setOf("buyer", "admin")
                         orderIncidents.forEachIndexed { idx, inc ->
                             val baseDesc = localizedIncTexts.getOrElse(idx) {
                                 localizeIncidentText(currentLang, inc.description)
                             }
                             val shownDesc = state.dynamicTranslations["$currentLang|${baseDesc.trim()}"] ?: baseDesc
+                            val incStatus = inc.status.lowercase()
                             CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text(localizedIncidentType(inc.incidentType), fontWeight = FontWeight.Bold, color = StatusRed)
-                                        PillBadge(localizedStatus(inc.status), if (inc.status == "open") StatusRedSoft else StatusGreenSoft, if (inc.status == "open") StatusRed else StatusGreen)
+                                        val (incBadgeBg, incBadgeFg) = when (incStatus) {
+                                            "open" -> StatusRedSoft to StatusRed
+                                            "in_progress" -> StatusAmberSoft to StatusAmber
+                                            else -> StatusGreenSoft to StatusGreen
+                                        }
+                                        PillBadge(localizedIncidentStatus(currentLang, inc.status), incBadgeBg, incBadgeFg)
                                     }
                                     Text(shownDesc, style = MaterialTheme.typography.bodySmall, color = TextMain)
                                     Text("${localizePersonName(currentLang, inc.reporterName ?: "—")} · ${(inc.createdAt ?: "").replace("T", " ").take(16)}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                    if (!inc.resolvedAt.isNullOrBlank()) {
+                                        Text(
+                                            text = "${pickByLang(currentLang, "已结案", "Закрыт", "Resolved")} · ${inc.resolvedAt.replace("T", " ").take(16)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = StatusGreen
+                                        )
+                                    }
+                                    if (incStatus in setOf("open", "in_progress") && (canHandleInc || canResolveInc)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (incStatus == "open" && canHandleInc) {
+                                                OutlinedButton(
+                                                    onClick = { viewModel.updateIncidentStatus(inc.id, "in_progress") },
+                                                    enabled = !state.isLoading,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text(
+                                                        text = pickByLang(currentLang, "开始处理", "В работу", "Start Handling"),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            if (canResolveInc) {
+                                                Button(
+                                                    onClick = {
+                                                        resolvingIncident = inc
+                                                        resolutionNote = ""
+                                                    },
+                                                    enabled = !state.isLoading,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text(
+                                                        text = pickByLang(currentLang, "确认解决", "Решить", "Resolve"),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            } else if (incStatus == "in_progress") {
+                                                Text(
+                                                    text = pickByLang(
+                                                        currentLang,
+                                                        "协商处理中 · 待买方或管理员确认结案",
+                                                        "В работе · ожидается закрытие покупателем или админом",
+                                                        "In progress · awaiting buyer or admin resolution"
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = StatusAmber,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

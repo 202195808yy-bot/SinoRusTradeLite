@@ -972,6 +972,35 @@ class TradeAppViewModel @Inject constructor(
         }
     }
 
+    fun updateIncidentStatus(
+        incidentId: Long,
+        status: String,
+        resolutionNote: String = ""
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            repo.updateIncidentStatus(incidentId, status, resolutionNote)
+                .onSuccess { updated ->
+                    val banner = if (status.equals("resolved", ignoreCase = true)) {
+                        tr("异常已确认解决并结案", "Инцидент решён и закрыт", "Incident resolved and closed")
+                    } else {
+                        tr("异常已转入处理中", "Инцидент переведён в работу", "Incident marked in progress")
+                    }
+                    _uiState.update { st ->
+                        st.copy(
+                            isLoading = false,
+                            incidents = st.incidents.map { if (it.id == updated.id) updated else it },
+                            bannerMessage = banner
+                        )
+                    }
+                    refreshAll()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(isLoading = false, errorMessage = errText(err)) }
+                }
+        }
+    }
+
     fun addTrackingEvent(shipmentId: Long, orderNumber: String, location: String, statusCode: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
@@ -1439,6 +1468,21 @@ class TradeAppViewModel @Inject constructor(
         }
     }
 
+    fun clearSyncedHistory() {
+        viewModelScope.launch {
+            val deleted = repo.clearAppliedSyncLogs()
+            _uiState.update {
+                it.copy(
+                    bannerMessage = tr(
+                        "已清理 $deleted 条已同步记录",
+                        "Очищено синхронизированных записей: $deleted",
+                        "Cleared $deleted synced records"
+                    )
+                )
+            }
+        }
+    }
+
     fun syncNow() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
@@ -1448,7 +1492,19 @@ class TradeAppViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             isOnline = true,
-                            bannerMessage = tr("离线批量同步完成：已同步 $count 条", "Синхронизация завершена: применено $count", "Batch sync complete: $count applied")
+                            bannerMessage = if (count > 0) {
+                                tr(
+                                    "离线批量同步完成：已同步 $count 条",
+                                    "Синхронизация завершена: применено $count",
+                                    "Batch sync complete: $count applied"
+                                )
+                            } else {
+                                tr(
+                                    "当前没有待同步的操作",
+                                    "Нет ожидающих операций",
+                                    "No pending operations to sync"
+                                )
+                            }
                         )
                     }
                     refreshAll()

@@ -139,7 +139,7 @@
     <string name="role_r4">R4 Customs</string>
     <string name="role_r5">R5 Finance</string>
     <string name="role_r6">R6 Admin</string>
-    <string name="server_url_label">Django API URL (192.168.0.1,:8000 / LAN IP)</string>
+    <string name="server_url_label">Backend API URL (HTTPS / LAN IP)</string>
     <string name="ping_api_btn">Ping Django API</string>
     <string name="connecting_label">Connecting…</string>
     <string name="home_kpi_rfq_stages">RFQ: %1$d · Stages: %2$d</string>

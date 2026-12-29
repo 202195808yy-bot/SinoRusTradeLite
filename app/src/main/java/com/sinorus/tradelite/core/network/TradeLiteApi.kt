@@ -278,7 +278,8 @@ data class IncidentDto(
     val description: String = "",
     @SerializedName("photo_url") val photoUrl: String = "",
     val status: String = "open",
-    @SerializedName("created_at") val createdAt: String? = null
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("resolved_at") val resolvedAt: String? = null
 )
 
 data class IncidentCreateBody(
@@ -287,6 +288,11 @@ data class IncidentCreateBody(
     val description: String,
     @SerializedName("photo_url") val photoUrl: String = "",
     @SerializedName("affected_item") val affectedItem: String = ""
+)
+
+data class IncidentStatusUpdateBody(
+    val status: String,
+    @SerializedName("resolution_note") val resolutionNote: String = ""
 )
 
 data class TrackingEventDto(
@@ -580,6 +586,12 @@ interface TradeLiteApi {
 
     @POST("api/v1/incidents/")
     suspend fun createIncident(@Body body: IncidentCreateBody): Response<IncidentDto>
+
+    @POST("api/v1/incidents/{id}/status/")
+    suspend fun updateIncidentStatus(
+        @Path("id") incidentId: Long,
+        @Body body: IncidentStatusUpdateBody
+    ): Response<IncidentDto>
 
     @GET("api/v1/shipments/")
     suspend fun listShipments(@Query("order") orderId: Long? = null): Response<PaginatedResponse<ShipmentDto>>

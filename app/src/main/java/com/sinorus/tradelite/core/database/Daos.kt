@@ -97,4 +97,10 @@ interface SyncLogDao {
 
     @Query("UPDATE sync_log SET status = :status WHERE operationUid = :opUid")
     suspend fun updateStatus(opUid: String, status: String)
+
+    @Query("DELETE FROM sync_log WHERE status = 'applied'")
+    suspend fun clearApplied(): Int
+
+    @Query("DELETE FROM sync_log")
+    suspend fun clearAll()
 }

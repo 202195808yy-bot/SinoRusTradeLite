@@ -35,7 +35,7 @@
     <string name="login_badge">Android 原生客户端 · Room SQLite 本地存储</string>
     <string name="login_card_title">企业账号登录</string>
     <string name="login_card_hint">角色权限与功能分区随用户档案自动加载</string>
-    <string name="login_email_label">工作邮箱</string>
+    <string name="login_email_label">工作邮箱 / 账号</string>
     <string name="login_password_label">登录密码</string>
     <string name="login_button">登录系统 →</string>
     <string name="login_otp">验证码登录</string>
@@ -139,7 +139,7 @@
     <string name="role_r4">R4 报关代理</string>
     <string name="role_r5">R5 财务专员</string>
     <string name="role_r6">R6 管理员</string>
-    <string name="server_url_label">后端服务地址 (192.168.0.1:8000 / 局域网 IP)</string>
+    <string name="server_url_label">后端服务地址 (HTTPS / 局域网 IP)</string>
     <string name="ping_api_btn">检测后端连通性</string>
     <string name="connecting_label">正在连接服务器…</string>
     <string name="home_kpi_rfq_stages">询价：%1$d · 待办节点：%2$d</string>

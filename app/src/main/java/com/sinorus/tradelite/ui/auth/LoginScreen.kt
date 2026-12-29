@@ -92,19 +92,21 @@ fun LoginScreen(
     val cachedSession by viewModel.cachedOfflineSessionFlow.collectAsState()
     val savedBaseUrl by viewModel.baseUrlFlow.collectAsState()
 
-    val languages = listOf("zh" to "中文", "ru" to "Русский", "en" to "EN")
-    val demoRoles = listOf(
-        Triple("buyer_ivan@tradelite.local", pickByLang(currentLang, "采购商 · Иван", "Покупатель · Иван", "Buyer · Ivan"), pickByLang(currentLang, "弗拉基米尔纺织", "Владимир Текстиль", "Vladimir Textile")),
-        Triple("supplier_li@tradelite.local", pickByLang(currentLang, "供应商 · 李伟", "Поставщик · Ли Вэй", "Supplier · Li Wei"), pickByLang(currentLang, "黑龙江纺织", "Хэйлунцзян Текстиль", "HLJ Textile")),
-        Triple("supplier_chen@tradelite.local", pickByLang(currentLang, "供应商 · 陈敏", "Поставщик · Чэнь Минь", "Supplier · Chen Min"), pickByLang(currentLang, "深圳华创电子", "Шэньчжэнь Хуачуан", "SZ Huachuang")),
-        Triple("supplier_zhang@tradelite.local", pickByLang(currentLang, "供应商 · 张强", "Поставщик · Чжан Цян", "Supplier · Zhang Qiang"), pickByLang(currentLang, "哈尔滨精密机电", "Харбин Машиностроение", "Harbin Machinery")),
-        Triple("supplier_wang@tradelite.local", pickByLang(currentLang, "供应商 · 王磊", "Поставщик · Ван Лэй", "Supplier · Wang Lei"), pickByLang(currentLang, "义乌恒通百货", "Иу Хэнтун", "Yiwu Hengtong")),
-        Triple("logistics_sergey@tradelite.local", pickByLang(currentLang, "物流 · Сергей", "Логист · Сергей", "Logistics · Sergey"), pickByLang(currentLang, "欧亚跨境物流", "ЕвразияТрансЛогистик", "EurasiaTransLogistics")),
-        Triple("customs_elena@tradelite.local", pickByLang(currentLang, "报关代理 · Елена", "Брокер · Елена", "Customs · Elena"), pickByLang(currentLang, "欧亚跨境物流", "ЕвразияТрансЛогистик", "EurasiaTransLogistics")),
-        Triple("finance_olga@tradelite.local", pickByLang(currentLang, "财务 · Ольга", "Финансы · Ольга", "Finance · Olga"), pickByLang(currentLang, "弗拉基米尔纺织", "Владимир Текстиль", "Vladimir Textile")),
-        Triple("finance_zhou@tradelite.local", pickByLang(currentLang, "财务 · 周敏", "Финансы · Чжоу Минь", "Finance · Zhou Min"), pickByLang(currentLang, "中方共享财务 · 可切企", "Финансы экспорта КНР", "CN Shared Finance")),
-        Triple("admin_yao@tradelite.local", pickByLang(currentLang, "管理员 · 严耀", "Админ · Янь Яо", "Admin · Yan Yao"), pickByLang(currentLang, "平台运维中心", "Операционный центр", "Platform Ops"))
-    )
+    val languages = listOf("zh" to "中文", "ru" to "Русский", "en" to "English")
+    val demoRoles = remember(currentLang) {
+        listOf(
+            Triple("buyer_ivan@tradelite.local", pickByLang(currentLang, "采购商 · 伊万", "Закупщик · Иван", "Buyer · Ivan"), pickByLang(currentLang, "弗拉基米尔纺织", "Владимир Текстиль", "Vladimir Textile")),
+            Triple("supplier_li@tradelite.local", pickByLang(currentLang, "供应商 · 李伟", "Поставщик · Ли Вэй", "Supplier · Li Wei"), pickByLang(currentLang, "黑龙江纺织", "Хэйлунцзян Текстиль", "Heilongjiang Textile")),
+            Triple("supplier_chen@tradelite.local", pickByLang(currentLang, "供应商 · 陈敏", "Поставщик · Чэнь Минь", "Supplier · Chen Min"), pickByLang(currentLang, "深圳华创电子", "Шэньчжэнь Хуачуан", "Shenzhen Huachuang")),
+            Triple("supplier_zhang@tradelite.local", pickByLang(currentLang, "供应商 · 张强", "Поставщик · Чжан Цян", "Supplier · Zhang Qiang"), pickByLang(currentLang, "哈尔滨精密机电", "Харбин Машиностроение", "Harbin Machinery")),
+            Triple("supplier_wang@tradelite.local", pickByLang(currentLang, "供应商 · 王磊", "Поставщик · Ван Лэй", "Supplier · Wang Lei"), pickByLang(currentLang, "义乌恒通百货", "Иу Хэнтун", "Yiwu Hengtong")),
+            Triple("logistics_sergey@tradelite.local", pickByLang(currentLang, "物流 · 谢尔盖", "Логист · Сергей", "Logistics · Sergey"), pickByLang(currentLang, "欧亚跨境物流", "ЕвразияТрансЛогистик", "EurasiaTransLogistics")),
+            Triple("customs_elena@tradelite.local", pickByLang(currentLang, "报关代理 · 叶莲娜", "Брокер · Елена", "Customs · Elena"), pickByLang(currentLang, "欧亚跨境物流", "ЕвразияТрансЛогистик", "EurasiaTransLogistics")),
+            Triple("finance_olga@tradelite.local", pickByLang(currentLang, "财务 · 奥尔加", "Финансы · Ольга", "Finance · Olga"), pickByLang(currentLang, "弗拉基米尔纺织", "Владимир Текстиль", "Vladimir Textile")),
+            Triple("finance_zhou@tradelite.local", pickByLang(currentLang, "财务 · 周敏", "Финансы · Чжоу Минь", "Finance · Zhou Min"), pickByLang(currentLang, "中方共享财务 · 可切企", "Финансы экспорта КНР", "CN Shared Finance")),
+            Triple("admin_yao@tradelite.local", pickByLang(currentLang, "管理员 · 严耀", "Админ · Янь Яо", "Admin · Yan Yao"), pickByLang(currentLang, "平台运维中心", "Платформа TradeLite", "TradeLite Platform"))
+        )
+    }
 
     var email by remember { mutableStateOf("buyer_ivan@tradelite.local") }
     var password by remember { mutableStateOf("TradeLite2026!") }
@@ -145,7 +147,12 @@ fun LoginScreen(
                             color = if (selected) BrandBlue else Color.Transparent,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable { if (!selected) LocaleHelper.setLanguage(context, code) }
+                                .clickable {
+                                    if (!selected) {
+                                        viewModel.clearFeedback()
+                                        LocaleHelper.setLanguage(context, code)
+                                    }
+                                }
                         ) {
                             Text(
                                 text = label,
@@ -153,6 +160,7 @@ fun LoginScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
@@ -272,7 +280,11 @@ fun LoginScreen(
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
-                                text = if (otpCooldown > 0) "${otpCooldown}s" else stringResource(R.string.login_send_otp),
+                                text = if (otpCooldown > 0) {
+                                    pickByLang(currentLang, "${otpCooldown}秒", "${otpCooldown}с", "${otpCooldown}s")
+                                } else {
+                                    stringResource(R.string.login_send_otp)
+                                },
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }

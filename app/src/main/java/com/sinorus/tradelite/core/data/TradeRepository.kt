@@ -585,18 +585,38 @@ class TradeRepository @Inject constructor(
         orderId: Long,
         incidentType: String,
         description: String,
-        photoUrl: String,
-        affectedItem: String
+        photoUrl: String = "",
+        affectedItem: String = "",
+        photoBytes: ByteArray? = null,
+        photoFileName: String? = null,
+        photoMimeType: String = "image/jpeg"
     ): Result<IncidentDto> = try {
-        val res = api.createIncident(
-            IncidentCreateBody(
-                order = orderId,
-                incidentType = incidentType,
-                description = description,
-                photoUrl = photoUrl,
-                affectedItem = affectedItem
+        val res = if (photoBytes != null && photoBytes.isNotEmpty()) {
+            val textPlain = "text/plain".toMediaTypeOrNull()
+            val fileMedia = photoMimeType.toMediaTypeOrNull() ?: "image/jpeg".toMediaTypeOrNull()
+            val fname = photoFileName?.takeIf { it.isNotBlank() } ?: "incident_${System.currentTimeMillis()}.jpg"
+            api.createIncidentMultipart(
+                order = orderId.toString().toRequestBody(textPlain),
+                incidentType = incidentType.toRequestBody(textPlain),
+                description = description.toRequestBody(textPlain),
+                affectedItem = affectedItem.trim().takeIf { it.isNotEmpty() }?.toRequestBody(textPlain),
+                photoFile = MultipartBody.Part.createFormData(
+                    "photo_file",
+                    fname,
+                    photoBytes.toRequestBody(fileMedia)
+                )
             )
-        )
+        } else {
+            api.createIncident(
+                IncidentCreateBody(
+                    order = orderId,
+                    incidentType = incidentType,
+                    description = description,
+                    photoUrl = photoUrl,
+                    affectedItem = affectedItem
+                )
+            )
+        }
         if (res.isSuccessful && res.body() != null) Result.success(res.body()!!)
         else Result.failure(IllegalStateException(extractErrorDetail(res.errorBody()?.string(), "HTTP ${res.code()}")))
     } catch (e: Exception) {

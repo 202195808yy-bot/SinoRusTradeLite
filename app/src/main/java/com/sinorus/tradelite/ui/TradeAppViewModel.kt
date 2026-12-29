@@ -956,12 +956,24 @@ class TradeAppViewModel @Inject constructor(
         orderId: Long,
         incidentType: String,
         description: String,
-        photoUrl: String,
-        affectedItem: String
+        photoUrl: String = "",
+        affectedItem: String = "",
+        photoBytes: ByteArray? = null,
+        photoFileName: String? = null,
+        photoMimeType: String = "image/jpeg"
     ) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            repo.createIncident(orderId, incidentType, description, photoUrl, affectedItem)
+            repo.createIncident(
+                orderId = orderId,
+                incidentType = incidentType,
+                description = description,
+                photoUrl = photoUrl,
+                affectedItem = affectedItem,
+                photoBytes = photoBytes,
+                photoFileName = photoFileName,
+                photoMimeType = photoMimeType
+            )
                 .onSuccess {
                     _uiState.update { it.copy(isLoading = false, bannerMessage = tr("异常事件已登记并通知负责人", "Инцидент зарегистрирован, ответственный уведомлён", "Incident reported & responsible notified")) }
                     refreshAll()

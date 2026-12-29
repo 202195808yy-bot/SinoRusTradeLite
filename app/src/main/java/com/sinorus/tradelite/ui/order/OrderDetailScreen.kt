@@ -1,15 +1,29 @@
 package com.sinorus.tradelite.ui.order
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,11 +33,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,16 +61,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.sinorus.tradelite.R
 import com.sinorus.tradelite.core.LocaleHelper
 import com.sinorus.tradelite.core.formatQtyDisplay
@@ -67,6 +95,8 @@ import com.sinorus.tradelite.core.pickByLang
 import com.sinorus.tradelite.core.pickTranslatedTitle
 import com.sinorus.tradelite.core.designsystem.BrandBlue
 import com.sinorus.tradelite.core.designsystem.BrandBlueSoft
+import com.sinorus.tradelite.core.designsystem.CardBorder
+import com.sinorus.tradelite.core.designsystem.CardWhite
 import com.sinorus.tradelite.core.designsystem.CleanWhiteCard
 import com.sinorus.tradelite.core.designsystem.PageBg
 import com.sinorus.tradelite.core.designsystem.PillBadge
@@ -80,9 +110,16 @@ import com.sinorus.tradelite.core.designsystem.TextMain
 import com.sinorus.tradelite.core.designsystem.TextMuted
 import com.sinorus.tradelite.navigation.Routes
 import com.sinorus.tradelite.ui.TradeAppViewModel
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val STAGE_ALLOWED_ROLES = mapOf(
     "RFQ_CONFIRMED" to setOf("buyer", "supplier", "admin"),
@@ -116,6 +153,7 @@ private fun localizedFreightPayer(payer: String, lang: String): String = when (p
     else -> pickByLang(lang, "卖方承担", "Оплата поставщиком", "Supplier pays")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OrderDetailScreen(
     viewModel: TradeAppViewModel,
@@ -124,6 +162,8 @@ fun OrderDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val session by viewModel.sessionFlow.collectAsState()
+    val baseUrl by viewModel.baseUrlFlow.collectAsState()
+    val scope = rememberCoroutineScope()
     val currentLang by LocaleHelper.currentLang.collectAsState()
     val roleCode = session?.roleCode ?: "buyer"
     val canCommercial = roleCode in setOf("buyer", "supplier", "finance", "admin")
@@ -172,12 +212,138 @@ fun OrderDetailScreen(
     var shipCreateFreightInvoice by remember { mutableStateOf(false) }
 
     // FR-020: Incident reporting & resolution state
+    val context = LocalContext.current
+    var showIncidentForm by remember { mutableStateOf(false) }
+    var incidentFilter by remember { mutableStateOf("all") }
+    var showAllIncidents by remember { mutableStateOf(false) }
     var incType by remember { mutableStateOf("delay") }
     var incDesc by remember { mutableStateOf("") }
-    var incPhoto by remember { mutableStateOf("") }
     var incItem by remember { mutableStateOf("") }
+    var incPhotoBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var incPhotoFileName by remember { mutableStateOf<String?>(null) }
+    var incPhotoBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var resolvingIncident by remember { mutableStateOf<com.sinorus.tradelite.core.network.IncidentDto?>(null) }
     var resolutionNote by remember { mutableStateOf("") }
+    val incidentThumbnails = remember { mutableStateMapOf<Long, Bitmap?>() }
+    var previewIncident by remember { mutableStateOf<com.sinorus.tradelite.core.network.IncidentDto?>(null) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var previewLoading by remember { mutableStateOf(false) }
+
+    val incCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            val baos = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+            incPhotoBytes = baos.toByteArray()
+            incPhotoFileName = "incident_${System.currentTimeMillis()}.jpg"
+            incPhotoBitmap = bitmap
+        }
+    }
+    val incCameraPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) incCameraLauncher.launch(null)
+    }
+    val incGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val rawBytes = stream.readBytes()
+                    if (rawBytes.isNotEmpty()) {
+                        val sampled = decodeSampledBitmap(rawBytes, maxDim = 1600)
+                        val uploadBytes = if (sampled != null && rawBytes.size > 1_500_000) {
+                            val baos = ByteArrayOutputStream()
+                            sampled.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+                            baos.toByteArray()
+                        } else {
+                            rawBytes
+                        }
+                        incPhotoBytes = uploadBytes
+                        incPhotoFileName = "incident_${System.currentTimeMillis()}.jpg"
+                        incPhotoBitmap = sampled
+                    }
+                }
+            }
+        }
+    }
+
+    previewIncident?.let { inc ->
+        AlertDialog(
+            onDismissRequest = {
+                previewIncident = null
+                previewBitmap = null
+                previewLoading = false
+            },
+            containerColor = CardWhite,
+            title = {
+                Text(
+                    text = pickByLang(currentLang, "现场照片凭证", "Фото-подтверждение", "Photo Evidence"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = TextMain
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = localizedIncidentType(inc.incidentType),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StatusRed
+                    )
+                    when {
+                        previewLoading -> {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(200.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = BrandBlue)
+                            }
+                        }
+                        previewBitmap != null -> {
+                            Image(
+                                bitmap = previewBitmap!!.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 180.dp, max = 420.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = pickByLang(
+                                    currentLang,
+                                    "无法加载图片，请检查网络或确认该凭证为有效图片链接",
+                                    "Не удалось загрузить изображение. Проверьте сеть или ссылку",
+                                    "Unable to load image. Check network or photo URL"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    previewIncident = null
+                    previewBitmap = null
+                    previewLoading = false
+                }) {
+                    Text(pickByLang(currentLang, "关闭", "Закрыть", "Close"))
+                }
+            }
+        )
+    }
 
     resolvingIncident?.let { inc ->
         val quickNotes = listOf(
@@ -1245,26 +1411,399 @@ fun OrderDetailScreen(
                     }
                 }
                 3 -> {
-                    // Tab 3: Order Incidents & Reporting Form (FR-020)
-                    val localizedIncTexts = remember(orderIncidents, currentLang) {
-                        orderIncidents.map { inc -> localizeIncidentText(currentLang, inc.description) }
+                    // Tab 3: Redesigned Order Incidents Workspace
+                    val canHandleInc = roleCode in setOf("buyer", "supplier", "logistics", "customs", "admin")
+                    val canResolveInc = roleCode in setOf("buyer", "admin")
+                    val openIncCount = orderIncidents.count { it.status.lowercase() in setOf("open", "in_progress") }
+                    val resolvedIncCount = orderIncidents.size - openIncCount
+
+                    val sortedIncidents = remember(orderIncidents) {
+                        orderIncidents.sortedWith(
+                            compareBy<com.sinorus.tradelite.core.network.IncidentDto> {
+                                when (it.status.lowercase()) {
+                                    "open" -> 0
+                                    "in_progress" -> 1
+                                    else -> 2
+                                }
+                            }.thenByDescending { it.createdAt.orEmpty() }
+                        )
+                    }
+                    val filteredIncidents = remember(sortedIncidents, incidentFilter) {
+                        when (incidentFilter) {
+                            "open" -> sortedIncidents.filter { it.status.lowercase() in setOf("open", "in_progress") }
+                            "resolved" -> sortedIncidents.filter { it.status.lowercase() !in setOf("open", "in_progress") }
+                            else -> sortedIncidents
+                        }
+                    }
+                    val visibleIncidents = if (showAllIncidents) filteredIncidents else filteredIncidents.take(5)
+
+                    val localizedIncTexts = remember(visibleIncidents, currentLang) {
+                        visibleIncidents.map { inc -> localizeIncidentText(currentLang, inc.description) }
                     }
                     LaunchedEffect(localizedIncTexts, currentLang) {
                         viewModel.ensureDynamicTranslations(localizedIncTexts, currentLang)
                     }
-                    if (orderIncidents.isEmpty()) {
+                    LaunchedEffect(visibleIncidents, baseUrl, session?.accessToken) {
+                        val token = session?.accessToken
+                        visibleIncidents.forEach { inc ->
+                            if (inc.photoUrl.isNotBlank() && !incidentThumbnails.containsKey(inc.id)) {
+                                launch {
+                                    val bmp = loadOrCacheIncidentImage(
+                                        context = context,
+                                        incidentId = inc.id,
+                                        rawUrl = inc.photoUrl,
+                                        baseUrl = baseUrl,
+                                        token = token
+                                    )
+                                    incidentThumbnails[inc.id] = bmp
+                                }
+                            }
+                        }
+                    }
+
+                    // Top Summary & Primary "+ Report Incident" Action Bar
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (orderIncidents.isEmpty()) {
+                                pickByLang(currentLang, "暂无异常记录", "Инцидентов нет", "No incidents")
+                            } else {
+                                pickByLang(
+                                    currentLang,
+                                    "待处理 $openIncCount · 已解决 $resolvedIncCount",
+                                    "Открыто: $openIncCount · Решено: $resolvedIncCount",
+                                    "$openIncCount open · $resolvedIncCount resolved"
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (openIncCount > 0) StatusRed else TextMuted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (canHandleInc) {
+                            Button(
+                                onClick = { showIncidentForm = !showIncidentForm },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (showIncidentForm) TextMuted else StatusRed,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = if (showIncidentForm) Icons.Outlined.Close else Icons.Outlined.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (showIncidentForm) {
+                                        pickByLang(currentLang, "收起", "Скрыть", "Close")
+                                    } else {
+                                        pickByLang(currentLang, "上报异常", "Сообщить", "Report")
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
+                    // Collapsible Report Form at the TOP
+                    if (canHandleInc) {
+                        AnimatedVisibility(visible = showIncidentForm) {
+                            val quickTemplates = remember(incType, currentLang) {
+                                when (incType) {
+                                    "delay" -> listOf(
+                                        pickByLang(currentLang, "发运延误，请确认新预计到达时间", "Задержка отгрузки, уточните новый ETA", "Dispatch delayed, please confirm new ETA"),
+                                        pickByLang(currentLang, "干线车辆故障需换装，预计晚到 1-2 天", "Поломка ТС, задержка 1–2 дня", "Vehicle issue, est. 1–2 days delay")
+                                    )
+                                    "damage" -> listOf(
+                                        pickByLang(currentLang, "外箱受潮破损，已拍照留证", "Упаковка повреждена от влаги, фото приложено", "Outer carton damp/damaged, photo attached"),
+                                        pickByLang(currentLang, "托盘挤压变形，部分货物需核检", "Деформация поддона, нужна проверка товара", "Pallet crushed, cargo inspection needed")
+                                    )
+                                    "customs_hold" -> listOf(
+                                        pickByLang(currentLang, "口岸抽检滞留，待补充说明材料", "Задержка при досмотре на КПП", "Held for customs inspection"),
+                                        pickByLang(currentLang, "HS 编码需复核，请提供详细规格书", "Требуется уточнение кода ТН ВЭД", "HS code review required, send specs")
+                                    )
+                                    "documents" -> listOf(
+                                        pickByLang(currentLang, "商业发票金额与装箱单不一致", "Расхождение суммы инвойса и упаковочного листа", "Invoice total mismatches packing list"),
+                                        pickByLang(currentLang, "原产地证书临期或缺失，请尽快补传", "Сертификат происхождения отсутствует / истекает", "Certificate of origin missing or expiring")
+                                    )
+                                    else -> listOf(
+                                        pickByLang(currentLang, "唛头/条码模糊无法扫描，需补贴标签", "Маркировка нечитаема, нужна перемаркировка", "Label unreadable, relabeling needed"),
+                                        pickByLang(currentLang, "建议增加防潮缠膜加固后再跨境发运", "Рекомендуется усилить влагозащитную упаковку", "Add moisture-proof wrap before transit")
+                                    )
+                                }
+                            }
+                            CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        text = pickByLang(currentLang, "上报异常事件", "Сообщить об инциденте", "Report Incident"),
+                                        color = StatusRed,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+
+                                    // FlowRow shows all 5 incident types cleanly with no clipping
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                                    ) {
+                                        listOf("delay", "damage", "customs_hold", "documents", "packaging_check").forEach { tp ->
+                                            FilterChip(
+                                                selected = incType == tp,
+                                                onClick = { incType = tp },
+                                                label = {
+                                                    Text(
+                                                        localizedIncidentType(tp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    // Context-aware quick description templates
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        quickTemplates.forEach { tpl ->
+                                            AssistChip(
+                                                onClick = { incDesc = tpl },
+                                                label = {
+                                                    Text(
+                                                        text = tpl,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    OutlinedTextField(
+                                        value = incDesc,
+                                        onValueChange = { incDesc = it },
+                                        label = { Text(pickByLang(currentLang, "异常描述（必填）", "Описание проблемы (обяз.)", "Description (required)")) },
+                                        placeholder = {
+                                            Text(
+                                                pickByLang(
+                                                    currentLang,
+                                                    "描述具体问题、涉及箱号/托盘号或口岸位置…",
+                                                    "Опишите проблему, номер поддона или КПП…",
+                                                    "Describe the issue, pallet #, or checkpoint…"
+                                                ),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        },
+                                        minLines = 3,
+                                        maxLines = 5,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    OutlinedTextField(
+                                        value = incItem,
+                                        onValueChange = { incItem = it },
+                                        label = { Text(pickByLang(currentLang, "受影响商品（选填）", "Затронутый товар (необяз.)", "Affected item (optional)")) },
+                                        placeholder = { Text(pickTranslatedTitle(currentLang, activeOrder.requestTitle, activeOrder.requestTitleTranslated, activeOrder.number)) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    // Real Photo Evidence (Camera / Gallery)
+                                    Text(
+                                        text = pickByLang(currentLang, "现场照片凭证（选填）", "Фото-подтверждение (необяз.)", "Photo Evidence (optional)"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextMuted
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                                    incCameraLauncher.launch(null)
+                                                } else {
+                                                    incCameraPermLauncher.launch(Manifest.permission.CAMERA)
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(
+                                                pickByLang(currentLang, "拍照取证", "Камера", "Camera"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { incGalleryLauncher.launch("image/*") },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(
+                                                pickByLang(currentLang, "相册选图", "Галерея", "Gallery"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+
+                                    val attachedBytes = incPhotoBytes
+                                    if (attachedBytes != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = PageBg,
+                                            border = BorderStroke(1.dp, CardBorder),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                incPhotoBitmap?.let { bmp ->
+                                                    Image(
+                                                        bitmap = bmp.asImageBitmap(),
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp))
+                                                    )
+                                                }
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = incPhotoFileName ?: "evidence.jpg",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = TextMain,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "${(attachedBytes.size / 1024).coerceAtLeast(1)} KB",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextMuted
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        incPhotoBytes = null
+                                                        incPhotoFileName = null
+                                                        incPhotoBitmap = null
+                                                    },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(Icons.Outlined.Close, contentDescription = null, tint = TextMuted, modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            val cleanDesc = incDesc.trim()
+                                            if (cleanDesc.isNotEmpty()) {
+                                                viewModel.reportIncident(
+                                                    orderId = activeOrder.id,
+                                                    incidentType = incType,
+                                                    description = cleanDesc,
+                                                    affectedItem = incItem.ifBlank { pickTranslatedTitle(currentLang, activeOrder.requestTitle, activeOrder.requestTitleTranslated, activeOrder.number) },
+                                                    photoBytes = incPhotoBytes,
+                                                    photoFileName = incPhotoFileName
+                                                )
+                                                incDesc = ""
+                                                incItem = ""
+                                                incPhotoBytes = null
+                                                incPhotoFileName = null
+                                                incPhotoBitmap = null
+                                                showIncidentForm = false
+                                            }
+                                        },
+                                        enabled = incDesc.isNotBlank() && !state.isLoading,
+                                        colors = ButtonDefaults.buttonColors(containerColor = StatusRed, contentColor = Color.White),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                                    ) {
+                                        Text(
+                                            text = pickByLang(currentLang, "提交并通知相关方", "Отправить и уведомить", "Submit & Notify"),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Filter Pills
+                    if (orderIncidents.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "all" to pickByLang(currentLang, "全部 (${orderIncidents.size})", "Все (${orderIncidents.size})", "All (${orderIncidents.size})"),
+                                "open" to pickByLang(currentLang, "待处理 ($openIncCount)", "Открытые ($openIncCount)", "Open ($openIncCount)"),
+                                "resolved" to pickByLang(currentLang, "已解决 ($resolvedIncCount)", "Решённые ($resolvedIncCount)", "Resolved ($resolvedIncCount)")
+                            ).forEach { (key, label) ->
+                                val selected = incidentFilter == key
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (selected) BrandBlue else CardWhite,
+                                    border = if (selected) null else BorderStroke(1.dp, CardBorder),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            incidentFilter = key
+                                            showAllIncidents = false
+                                        }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) Color.White else TextMuted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (visibleIncidents.isEmpty()) {
                         CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = pickByLang(currentLang, "当前订单暂无异常记录", "Инцидентов по заказу нет", "No incidents reported"),
+                                text = if (orderIncidents.isEmpty()) {
+                                    pickByLang(currentLang, "当前订单暂无异常记录", "Инцидентов по заказу нет", "No incidents reported")
+                                } else {
+                                    pickByLang(currentLang, "当前筛选下暂无记录", "Нет инцидентов по фильтру", "No incidents in this filter")
+                                },
                                 modifier = Modifier.padding(14.dp),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextMuted
                             )
                         }
                     } else {
-                        val canHandleInc = roleCode in setOf("buyer", "supplier", "logistics", "customs", "admin")
-                        val canResolveInc = roleCode in setOf("buyer", "admin")
-                        orderIncidents.forEachIndexed { idx, inc ->
+                        visibleIncidents.forEachIndexed { idx, inc ->
                             val baseDesc = localizedIncTexts.getOrElse(idx) {
                                 localizeIncidentText(currentLang, inc.description)
                             }
@@ -1282,6 +1821,84 @@ fun OrderDetailScreen(
                                         PillBadge(localizedIncidentStatus(currentLang, inc.status), incBadgeBg, incBadgeFg)
                                     }
                                     Text(shownDesc, style = MaterialTheme.typography.bodySmall, color = TextMain)
+                                    if (inc.photoUrl.isNotBlank()) {
+                                        val thumb = incidentThumbnails[inc.id]
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = PageBg,
+                                            border = BorderStroke(1.dp, CardBorder),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    previewIncident = inc
+                                                    val cached = incidentThumbnails[inc.id]
+                                                    if (cached != null) {
+                                                        previewBitmap = cached
+                                                        previewLoading = false
+                                                    } else {
+                                                        previewBitmap = null
+                                                        previewLoading = true
+                                                        scope.launch {
+                                                            val loaded = loadOrCacheIncidentImage(
+                                                                context = context,
+                                                                incidentId = inc.id,
+                                                                rawUrl = inc.photoUrl,
+                                                                baseUrl = baseUrl,
+                                                                token = session?.accessToken
+                                                            )
+                                                            incidentThumbnails[inc.id] = loaded
+                                                            if (previewIncident?.id == inc.id) {
+                                                                previewBitmap = loaded
+                                                                previewLoading = false
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                if (thumb != null) {
+                                                    Image(
+                                                        bitmap = thumb.asImageBitmap(),
+                                                        contentDescription = null,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .size(width = 96.dp, height = 72.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(width = 56.dp, height = 44.dp)
+                                                            .clip(RoundedCornerShape(8.dp)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.PhotoLibrary,
+                                                            contentDescription = null,
+                                                            tint = BrandBlue,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = pickByLang(
+                                                        currentLang,
+                                                        "查看照片凭证",
+                                                        "Открыть фото",
+                                                        "View photo"
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = BrandBlue,
+                                                    modifier = Modifier.padding(end = 6.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text("${localizePersonName(currentLang, inc.reporterName ?: "—")} · ${(inc.createdAt ?: "").replace("T", " ").take(16)}", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                                     if (!inc.resolvedAt.isNullOrBlank()) {
                                         Text(
@@ -1349,62 +1966,34 @@ fun OrderDetailScreen(
                             }
                         }
                     }
-                    if (roleCode in setOf("buyer", "supplier", "logistics", "customs", "admin")) {
-                        CleanWhiteCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(stringResource(R.string.incident_form_title), color = StatusRed, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    listOf("delay", "damage", "customs_hold", "documents", "packaging_check").forEach { tp ->
-                                        FilterChip(
-                                            selected = incType == tp,
-                                            onClick = { incType = tp },
-                                            label = { Text(localizedIncidentType(tp), style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+
+                    if (filteredIncidents.size > 5) {
+                        Surface(
+                            onClick = { showAllIncidents = !showAllIncidents },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = CardWhite,
+                            border = BorderStroke(1.dp, CardBorder)
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (showAllIncidents) {
+                                        pickByLang(currentLang, "收起历史异常 ▴", "Свернуть ▴", "Show less ▴")
+                                    } else {
+                                        pickByLang(
+                                            currentLang,
+                                            "展开其余 ${filteredIncidents.size - 5} 条历史异常 ▾",
+                                            "Показать ещё ${filteredIncidents.size - 5} ▾",
+                                            "Show ${filteredIncidents.size - 5} more ▾"
                                         )
-                                    }
-                                }
-                                OutlinedTextField(
-                                    value = incItem,
-                                    onValueChange = { incItem = it },
-                                    label = { Text(stringResource(R.string.incident_item_label)) },
-                                    placeholder = { Text(pickTranslatedTitle(currentLang, activeOrder.requestTitle, activeOrder.requestTitleTranslated, activeOrder.number)) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                    value = incDesc,
-                                    onValueChange = { incDesc = it },
-                                    label = { Text(stringResource(R.string.incident_desc_label)) },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                    value = incPhoto,
-                                    onValueChange = { incPhoto = it },
-                                    label = { Text(stringResource(R.string.stage_photo_label)) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Button(
-                                    onClick = {
-                                        if (incDesc.isNotBlank()) {
-                                            viewModel.reportIncident(
-                                                orderId = activeOrder.id,
-                                                incidentType = incType,
-                                                description = incDesc,
-                                                photoUrl = incPhoto,
-                                                affectedItem = incItem.ifBlank { pickTranslatedTitle(currentLang, activeOrder.requestTitle, activeOrder.requestTitleTranslated, activeOrder.number) }
-                                            )
-                                            incDesc = ""
-                                            incPhoto = ""
-                                            incItem = ""
-                                        }
                                     },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(stringResource(R.string.incident_submit_btn))
-                                }
+                                    color = BrandBlue,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }
@@ -1496,4 +2085,72 @@ private fun localizeOrderCarrier(raw: String?, lang: String, cnFallback: String?
         if (name.contains("Владимир")) return "弗拉基米尔纺织进口有限公司"
     }
     return name
+}
+
+private fun decodeSampledBitmap(bytes: ByteArray, maxDim: Int = 1280): Bitmap? {
+    if (bytes.isEmpty()) return null
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val srcW = bounds.outWidth
+        val srcH = bounds.outHeight
+        if (srcW <= 0 || srcH <= 0) return null
+        var sample = 1
+        while (srcW / sample > maxDim || srcH / sample > maxDim) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }.getOrNull()
+}
+
+private suspend fun loadOrCacheIncidentImage(
+    context: Context,
+    incidentId: Long,
+    rawUrl: String,
+    baseUrl: String,
+    token: String?
+): Bitmap? = withContext(Dispatchers.IO) {
+    val cleanRaw = rawUrl.trim()
+    if (cleanRaw.isEmpty()) return@withContext null
+    val cacheDir = File(context.filesDir, "incident_cache").apply { mkdirs() }
+    val cacheFile = File(cacheDir, "inc_${incidentId}_${cleanRaw.hashCode()}.bin")
+    if (cacheFile.exists() && cacheFile.length() > 0L) {
+        val cachedBytes = runCatching { cacheFile.readBytes() }.getOrNull()
+        if (cachedBytes != null) {
+            decodeSampledBitmap(cachedBytes, maxDim = 1280)?.let { return@withContext it }
+        }
+    }
+
+    val baseTrimmed = baseUrl.trimEnd('/')
+    val baseUri = runCatching { URL(baseTrimmed) }.getOrNull()
+    var fullUrl = if (cleanRaw.startsWith("http://", ignoreCase = true) || cleanRaw.startsWith("https://", ignoreCase = true)) {
+        cleanRaw
+    } else {
+        "$baseTrimmed/${cleanRaw.trimStart('/')}"
+    }
+    val targetUri = runCatching { URL(fullUrl) }.getOrNull() ?: return@withContext null
+    val sameHost = baseUri != null && targetUri.host.equals(baseUri.host, ignoreCase = true)
+    if (sameHost && baseUri?.protocol.equals("https", ignoreCase = true) && targetUri.protocol.equals("http", ignoreCase = true)) {
+        fullUrl = "https://" + fullUrl.removePrefix("http://")
+    }
+
+    runCatching {
+        val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6000
+            readTimeout = 10000
+            instanceFollowRedirects = true
+            if (sameHost && !token.isNullOrBlank()) {
+                setRequestProperty("Authorization", "Bearer $token")
+            }
+        }
+        if (conn.responseCode in 200..299) {
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (bytes.isNotEmpty()) {
+                runCatching { cacheFile.writeBytes(bytes) }
+                return@withContext decodeSampledBitmap(bytes, maxDim = 1280)
+            }
+        }
+        null
+    }.getOrNull()
 }

@@ -587,6 +587,16 @@ interface TradeLiteApi {
     @POST("api/v1/incidents/")
     suspend fun createIncident(@Body body: IncidentCreateBody): Response<IncidentDto>
 
+    @Multipart
+    @POST("api/v1/incidents/")
+    suspend fun createIncidentMultipart(
+        @Part("order") order: RequestBody,
+        @Part("incident_type") incidentType: RequestBody,
+        @Part("description") description: RequestBody,
+        @Part("affected_item") affectedItem: RequestBody?,
+        @Part photoFile: MultipartBody.Part
+    ): Response<IncidentDto>
+
     @POST("api/v1/incidents/{id}/status/")
     suspend fun updateIncidentStatus(
         @Path("id") incidentId: Long,
